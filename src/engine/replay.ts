@@ -11,9 +11,19 @@ export function overBreakMs(speed: 1 | 2 | 4): number {
   return 1200 / speed;
 }
 
-export function delayAfterEvent(event: BallEvent, speed: 1 | 2 | 4): number {
+/**
+ * Wait before delivering the delivery at `cursor`. The over break belongs
+ * AFTER the last ball of an over, so it is added when the delivery that was
+ * just shown (`cursor - 1`) closed its over.
+ */
+export function delayBeforeNext(
+  events: readonly BallEvent[],
+  cursor: number,
+  speed: 1 | 2 | 4,
+): number {
   const base = speedIntervalMs(speed);
-  return event.isLastOfOver ? base + overBreakMs(speed) : base;
+  const previous = cursor > 0 ? events[cursor - 1] : undefined;
+  return previous?.isLastOfOver ? base + overBreakMs(speed) : base;
 }
 
 export function ballLabel(event: BallEvent): string {

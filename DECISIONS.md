@@ -27,3 +27,4 @@ One line per ambiguous choice, per DESIGN.md §0.7.
 - Reloading the page resets the replay and clears pending calls; resolved receipts and the profile persist (§13).
 - No dependency outside DESIGN.md §4.1 was added; Tailwind's required Turbopack loader and TypeScript type packages are tooling, not app dependencies.
 - Captions: the blocklist is word-bounded (so "better" passes) and also bans cash/prize per §10.6; the caption route shares the 10/minute `aiRateLimiter` with parse and returns the fallback line (HTTP 200, `retry-after`) when blocked; switching tone or language shows the matching classic line instantly, then replaces it with the AI line.
+- Replay: autoplay starts on the first load only (a full page load re-initialises; client-side tab navigation does not); Next over runs at 150 ms per delivery through the normal tick so calls resolve, then restores the previous play/pause state.

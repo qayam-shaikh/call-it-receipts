@@ -33,6 +33,15 @@ interface GameState {
   ) => void;
   tick: (cursor: number, events: readonly import("../engine/types").BallEvent[], meta: MatchMeta) => void;
   resetReplayState: (cursor: number) => void;
+  /**
+   * First-time replay setup for this page load. Later calls (for example when
+   * the Live screen remounts after visiting Receipts) do nothing, so pending
+   * calls and the replay position survive tab navigation. Returns whether it
+   * initialised.
+   */
+  initReplay: (cursor: number, autoplay: boolean) => boolean;
+  /** Not persisted: false again on every full page load. */
+  replayInitialized: boolean;
   updateCallCaption: (
     id: string,
     caption: string,
@@ -119,6 +128,19 @@ export const useGameStore = create<GameState>()(
           playing: false,
           calls: state.calls.filter((call) => call.eval.status !== "PENDING"),
         })),
+
+      replayInitialized: false,
+
+      initReplay: (cursor, autoplay) => {
+        if (get().replayInitialized) return false;
+        set((state) => ({
+          cursor,
+          playing: autoplay,
+          replayInitialized: true,
+          calls: state.calls.filter((call) => call.eval.status !== "PENDING"),
+        }));
+        return true;
+      },
 
       updateCallCaption: (id, caption, source) =>
         set((state) => ({

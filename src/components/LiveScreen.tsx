@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import matchData from "../../data/match.json";
 import {
   cursorForStart,
-  delayAfterEvent,
+  delayBeforeNext,
+  NEXT_OVER_INTERVAL_MS,
   nextOverCursor,
 } from "../engine/replay";
 import { deriveState } from "../engine/replay";
@@ -74,13 +76,12 @@ export default function LiveScreen() {
     huddleMode,
     calls,
     profile,
-    setCursor,
     setPlaying,
     setSpeed,
     setHuddleMode,
     lockCall,
     tick,
-    resetReplayState,
+    initReplay,
   } = useGameStore();
   const [confirm, setConfirm] = useState<ConfirmCall | null>(null);
   const [reject, setReject] = useState<RejectCall | null>(null);
@@ -88,18 +89,24 @@ export default function LiveScreen() {
   const [parsing, setParsing] = useState(false);
   const [micSupported, setMicSupported] = useState(false);
   const [receiptCallId, setReceiptCallId] = useState<string | null>(null);
+  // Cursor the "Next over" fast-forward is heading to, or null when not running.
+  const [fastTarget, setFastTarget] = useState<number | null>(null);
   const huddleWasPlaying = useRef(false);
+  const fastResume = useRef(false);
   const seenResolved = useRef(new Set<string>());
   const receiptReady = useRef(false);
 
+  // Runs once per page load (the store ignores later calls), so coming back
+  // from the Receipts tab keeps the replay position and pending calls.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const start = params.get("start") ?? "2.12";
     const [inningsText, overText] = start.split(".");
     const innings = inningsText === "1" ? 1 : 2;
     const over = Math.max(1, Math.min(20, Number.parseInt(overText ?? "12", 10)));
-    resetReplayState(cursorForStart(events, innings, over));
-  }, [resetReplayState]);
+    const startCursor = cursorForStart(events, innings, over);
+    initReplay(startCursor, startCursor < events.length);
+  }, [initReplay]);
 
   useEffect(() => {
     const speechWindow = window as unknown as {
@@ -137,19 +144,33 @@ export default function LiveScreen() {
   }, [calls]);
 
   useEffect(() => {
-    if (!playing || confirm) return;
+    if (!playing || confirm || fastTarget !== null) return;
     if (cursor >= events.length) {
       setPlaying(false);
       return;
     }
-    const event = events[cursor];
     const timeout = window.setTimeout(() => {
       const next = cursor + 1;
       tick(next, events, meta);
       if (next >= events.length) setPlaying(false);
-    }, delayAfterEvent(event, speed));
+    }, delayBeforeNext(events, cursor, speed));
     return () => window.clearTimeout(timeout);
-  }, [confirm, cursor, playing, setPlaying, speed, tick]);
+  }, [confirm, cursor, fastTarget, playing, setPlaying, speed, tick]);
+
+  // "Next over": step one delivery at a time at a fixed fast interval, through
+  // tick(), so pending calls resolve and receipts print along the way.
+  useEffect(() => {
+    if (fastTarget === null || confirm) return;
+    if (cursor >= fastTarget || cursor >= events.length) {
+      setFastTarget(null);
+      setPlaying(fastResume.current && cursor < events.length);
+      return;
+    }
+    const timeout = window.setTimeout(() => {
+      tick(cursor + 1, events, meta);
+    }, NEXT_OVER_INTERVAL_MS);
+    return () => window.clearTimeout(timeout);
+  }, [confirm, cursor, fastTarget, setPlaying, tick]);
 
   const state = useMemo(() => deriveState(events, cursor, meta), [cursor]);
   const suggestions = useMemo(() => suggestionsForState(state), [state]);
@@ -161,11 +182,23 @@ export default function LiveScreen() {
       ? Math.max(0, meta.target - state.score)
       : null;
 
+  // Huddle mode: pause the replay while the fan composes a call, then resume
+  // only if it was playing before. Only a pause from the playing state is
+  // recorded, so a second pause (input focus, then send) cannot erase it.
+  function pauseForHuddle() {
+    if (!huddleMode) return;
+    if (playing) huddleWasPlaying.current = true;
+    setPlaying(false);
+  }
+
+  function resumeAfterHuddle() {
+    const shouldResume = huddleMode && huddleWasPlaying.current;
+    huddleWasPlaying.current = false;
+    if (shouldResume) setPlaying(true);
+  }
+
   function openConfirm(suggestion: Suggestion) {
-    if (huddleMode) {
-      huddleWasPlaying.current = playing;
-      setPlaying(false);
-    }
+    pauseForHuddle();
     setConfirm({
       rawText: suggestion.label,
       claim: suggestion.claim,
@@ -176,7 +209,7 @@ export default function LiveScreen() {
   function closeConfirm() {
     if (confirm) setText(confirm.rawText);
     setConfirm(null);
-    if (huddleMode && huddleWasPlaying.current) setPlaying(true);
+    resumeAfterHuddle();
   }
 
   function lockConfirmed() {
@@ -193,16 +226,13 @@ export default function LiveScreen() {
     );
     setConfirm(null);
     setText("");
-    if (huddleMode && huddleWasPlaying.current) setPlaying(true);
+    resumeAfterHuddle();
   }
 
   async function sendText(value = text) {
     const trimmed = value.trim();
     if (trimmed.length < 3) return;
-    if (huddleMode) {
-      huddleWasPlaying.current = playing;
-      setPlaying(false);
-    }
+    pauseForHuddle();
     setParsing(true);
     setReject(null);
     try {
@@ -267,11 +297,14 @@ export default function LiveScreen() {
 
   function closeReject() {
     setReject(null);
-    if (huddleMode && huddleWasPlaying.current) setPlaying(true);
+    resumeAfterHuddle();
   }
 
   function jumpNextOver() {
-    setCursor(nextOverCursor(events, cursor));
+    if (fastTarget !== null || cursor >= events.length) return;
+    fastResume.current = playing;
+    setPlaying(false);
+    setFastTarget(nextOverCursor(events, cursor));
   }
 
   return (
@@ -349,7 +382,8 @@ export default function LiveScreen() {
         <button
           type="button"
           onClick={() => setPlaying(!playing)}
-          className="flex h-11 min-w-11 items-center justify-center rounded-app-sm border border-line bg-surface px-4"
+          disabled={fastTarget !== null}
+          className="flex h-11 min-w-11 items-center justify-center rounded-app-sm border border-line bg-surface px-4 disabled:opacity-50"
           aria-label={playing ? "Pause replay" : "Play replay"}
         >
           {playing ? "Ⅱ" : "▶"}
@@ -371,7 +405,8 @@ export default function LiveScreen() {
         <button
           type="button"
           onClick={jumpNextOver}
-          className="ml-auto h-11 rounded-app-sm border border-line bg-surface px-3 text-sm"
+          disabled={fastTarget !== null || cursor >= events.length}
+          className="ml-auto h-11 rounded-app-sm border border-line bg-surface px-3 text-sm disabled:opacity-50"
         >
           Next over
         </button>
@@ -509,12 +544,7 @@ export default function LiveScreen() {
               <input
                 value={text}
                 onChange={(event) => setText(event.target.value)}
-                onFocus={() => {
-                  if (huddleMode) {
-                    huddleWasPlaying.current = playing;
-                    setPlaying(false);
-                  }
-                }}
+                onFocus={pauseForHuddle}
                 maxLength={200}
                 className="h-11 min-w-0 flex-1 rounded-app-sm border border-line bg-surface px-3 outline-none focus:border-accent"
                 placeholder="Call it…"
@@ -534,7 +564,7 @@ export default function LiveScreen() {
           </footer>
           <nav className="mt-2 grid grid-cols-2 text-center text-xs" aria-label="Bottom navigation">
             <span className="py-2 text-accent">Live</span>
-            <a className="py-2 text-muted" href="/receipts">Receipts</a>
+            <Link className="py-2 text-muted" href="/receipts">Receipts</Link>
           </nav>
         </div>
       </section>
