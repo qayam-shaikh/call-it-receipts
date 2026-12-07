@@ -1,7 +1,7 @@
 # HANDOFF — review fixes for Call-It Receipts
 
-> Any AI or human can pick this project up from this file alone.
-> Read order: this file -> `DESIGN.md` (source of truth) -> `DECISIONS.md` -> `../AGENTS.md`.
+> Anyone can pick this project up from this file alone.
+> Read order: this file -> `DESIGN.md` (source of truth) -> `DECISIONS.md`.
 > Update this file after EVERY task (status table + progress log). Commit it with the task.
 
 ## 0. Ground rules for whoever continues
@@ -12,7 +12,7 @@
 3. The engine in `src/engine/` stays pure and deterministic (no LLM, no `Date.now()`, no randomness).
 4. The LLM only (a) compiles a call into a claim and (b) writes a caption. It never judges.
 5. Next.js here is v16 with breaking changes: read `node_modules/next/dist/docs/` before using a
-   Next API you are unsure about (see `../AGENTS.md`).
+   Next API you are unsure about.
 6. Before committing, ALL of these must pass:
    ```bash
    npm run typecheck && npm test && npm run parse:eval -- --check && npm run build

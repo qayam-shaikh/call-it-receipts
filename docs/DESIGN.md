@@ -6,7 +6,7 @@
 
 ---
 
-## 0. How the AI agent must work
+## 0. Working rules
 
 1. Build **strictly stage by stage** (§14). Do not start stage N+1 until the gate of stage N passes AND you have shown the user the evidence (command output, test summary, or a description of what you saw in the browser). The user wants verification before advancing.
 2. Keep the **engine pure and deterministic**: no LLM calls, no `Date.now()`, no randomness inside `src/engine/`.
@@ -104,8 +104,8 @@ Browser
         │  free text + MatchState (never future balls)
         ▼
 Next.js route handlers (server)
- ├─ POST /api/parse-claim ──► Claude (tool use) ──► zod validation ──► Claim | Rejection
- └─ POST /api/caption     ──► Claude ──► safe one-liner (or template fallback)
+ ├─ POST /api/parse-claim ──► LLM (tool use) ──► zod validation ──► Claim | Rejection
+ └─ POST /api/caption     ──► LLM ──► safe one-liner (or template fallback)
 ```
 Key principle: **LLM compiles, engine judges.** The LLM output is data that must pass a zod schema and roster validation before it can become a locked call.
 
@@ -368,7 +368,7 @@ Computed once at lock and stored on the call. Clamp to **[0.02, 0.98]**.
 ### 10.1 Models and configuration
 - Mistral API via `@mistralai/mistralai`, server-side only. Env: `MISTRAL_API_KEY`, `MISTRAL_MODEL_PARSE` (default `mistral-small-latest`), `MISTRAL_MODEL_CAPTION` (default `mistral-small-latest`). **Verify current model IDs and free-tier rate limits in the Mistral docs before coding**; keep them in env so they can be swapped without code changes. A smaller, faster model is intended: latency matters more than depth here.
 - Use deterministic settings (temperature 0) for parsing; moderate creativity (temperature ~0.7) for captions.
-- AI is used in the product at runtime (parse + caption). Claude is also the coding assistant during the build (mention in the submission note).
+- AI is used in the product at runtime (parse + caption).
 
 ### 10.2 `POST /api/parse-claim`
 Request: `{ text: string /* 3..200 chars, control chars stripped */, state: MatchState }`
@@ -708,7 +708,7 @@ Also rehearse once with the API key removed: chips and fallback captions still w
 >
 > **Solution:** Call-It Receipts lets a fan type or speak any prediction in plain language (English or Hinglish). AI converts it into a precise, checkable claim and shows how it understood the call before the fan locks it. A deterministic engine then judges the call ball by ball and resolves it as early as possible, so the AI never decides who was right. Fans earn a Call IQ that rewards bold calls, build streaks, and get a thermal-printer-style receipt with an AI-written hype or roast line, ready to share in the group chat. The demo replays a real T20 match so it feels live.
 >
-> **AI tools:** Mistral API (function calling) for turning free-text calls into structured claims and writing captions; Claude for design and coding assistance; browser Web Speech API for voice input.
+> **AI tools:** Mistral API (function calling) for turning free-text calls into structured claims and writing captions; browser Web Speech API for voice input.
 
 ---
 
