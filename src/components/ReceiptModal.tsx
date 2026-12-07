@@ -17,6 +17,7 @@ import {
   type StampTone,
 } from "../lib/receipt";
 import { copyText, downloadReceiptPng, shareReceiptPng } from "../lib/share";
+import Dialog from "./Dialog";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL;
 
@@ -172,11 +173,10 @@ export default function ReceiptModal({ call, onClose }: Props) {
   const tone = stampTone(call.eval.status);
 
   return (
-    <div
+    <Dialog
+      onClose={onClose}
+      label="Call receipt"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-3 py-5"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Call receipt"
     >
       <div className="max-h-[94dvh] w-full max-w-[390px] overflow-y-auto">
         <div
@@ -325,6 +325,6 @@ export default function ReceiptModal({ call, onClose }: Props) {
           )}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

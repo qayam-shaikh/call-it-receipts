@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import ReceiptModal from "../../components/ReceiptModal";
+import IqSparkline from "../../components/IqSparkline";
 import { iqTitle, winRate } from "../../engine/scoring";
 import type { Call } from "../../engine/types";
 import { useGameStore } from "../../store/useGameStore";
@@ -33,6 +34,7 @@ export default function ReceiptsPage() {
         <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
           {iqTitle(profile.callIQ)}
         </p>
+        <IqSparkline values={profile.iqHistory} />
         <div className="mt-3 grid grid-cols-4 gap-2 text-center">
           <div>
             <strong className="block text-xl">{Math.round(winRate(profile) * 100)}%</strong>

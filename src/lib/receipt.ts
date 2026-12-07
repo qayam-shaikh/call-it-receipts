@@ -126,3 +126,22 @@ export function shareText(caption: string, siteUrl?: string): string {
 export function whatsappUrl(caption: string, siteUrl?: string): string {
   return `https://wa.me/?text=${encodeURIComponent(shareText(caption, siteUrl))}`;
 }
+
+/** aria-live text (DESIGN 11.7): "Call resolved: won, 4 balls early." */
+export function resolvedAnnouncement(evalState: StampInput): string {
+  switch (evalState.status) {
+    case "WON": {
+      const early = evalState.earlyByBalls;
+      if (early === undefined || early < 1) return "Call resolved: won.";
+      return `Call resolved: won, ${early} ${early === 1 ? "ball" : "balls"} early.`;
+    }
+    case "LOST":
+      return evalState.nearMissBy !== undefined
+        ? `Call resolved: lost, so close, missed by ${evalState.nearMissBy}.`
+        : "Call resolved: lost.";
+    case "VOID":
+      return "Call resolved: void.";
+    default:
+      return "";
+  }
+}

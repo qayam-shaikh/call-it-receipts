@@ -22,9 +22,30 @@ const plexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://call-it-receipts.vercel.app";
+const TITLE = "Call-It Receipts";
+const DESCRIPTION = "Call it. Lock it. Get the receipt.";
+
+function siteBase(): URL | undefined {
+  try {
+    return new URL(SITE_URL);
+  } catch {
+    return undefined;
+  }
+}
+
 export const metadata: Metadata = {
-  title: "Call-It Receipts",
-  description: "Call it. Lock it. Get the receipt.",
+  metadataBase: siteBase(),
+  title: TITLE,
+  description: DESCRIPTION,
+  openGraph: {
+    title: TITLE,
+    description: DESCRIPTION,
+    siteName: TITLE,
+    type: "website",
+    url: "/",
+  },
+  twitter: { card: "summary", title: TITLE, description: DESCRIPTION },
 };
 
 export const viewport: Viewport = {

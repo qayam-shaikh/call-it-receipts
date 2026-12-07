@@ -19,6 +19,9 @@ import type { Claim } from "../engine/types";
 import type { ParseFailureReason, ParseResponse } from "../ai/types";
 import { useGameStore } from "../store/useGameStore";
 import ReceiptModal from "./ReceiptModal";
+import Dialog from "./Dialog";
+import ProgressDots from "./ProgressDots";
+import { resolvedAnnouncement } from "../lib/receipt";
 
 const match = matchData as unknown as {
   meta: MatchMeta;
@@ -101,6 +104,8 @@ export default function LiveScreen() {
   const [parsing, setParsing] = useState(false);
   const [micSupported, setMicSupported] = useState(false);
   const [receiptCallId, setReceiptCallId] = useState<string | null>(null);
+  // Spoken by the aria-live region when a call resolves (DESIGN 11.7).
+  const [announcement, setAnnouncement] = useState("");
   // Cursor the "Next over" fast-forward is heading to, or null when not running.
   const [fastTarget, setFastTarget] = useState<number | null>(null);
   const huddleWasPlaying = useRef(false);
@@ -152,6 +157,7 @@ export default function LiveScreen() {
     if (resolved) {
         seenResolved.current.add(resolved.id);
         setReceiptCallId(resolved.id);
+        setAnnouncement(resolvedAnnouncement(resolved.eval));
     }
   }, [calls]);
 
@@ -493,6 +499,10 @@ export default function LiveScreen() {
                       : ""}
                   </span>
                 </div>
+                <ProgressDots
+                  used={call.eval.progress.legalBallsUsed}
+                  total={call.eval.progress.legalBallsTotal ?? 0}
+                />
                 <div
                   className="mt-2 h-1.5 overflow-hidden rounded-full bg-line"
                   aria-label={`Chance at call ${Math.round(call.chance * 100)} percent`}
@@ -590,11 +600,10 @@ export default function LiveScreen() {
       </section>
 
       {confirm && (
-        <div
+        <Dialog
+          onClose={closeConfirm}
+          labelledBy="confirm-title"
           className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 px-4 pb-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-title"
         >
           <div className="w-full max-w-[460px] rounded-app border border-line bg-surface p-5 shadow-app">
             <h2 id="confirm-title" className="font-display text-xl font-bold">
@@ -650,14 +659,13 @@ export default function LiveScreen() {
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
       {reject && (
-        <div
+        <Dialog
+          onClose={closeReject}
+          labelledBy="reject-title"
           className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 px-4 pb-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reject-title"
         >
           <div className="w-full max-w-[460px] rounded-app border border-line bg-surface p-5 shadow-app">
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-pending">
@@ -711,7 +719,7 @@ export default function LiveScreen() {
               Back
             </button>
           </div>
-        </div>
+        </Dialog>
       )}
       {receiptCallId &&
         (() => {
@@ -725,6 +733,9 @@ export default function LiveScreen() {
         })()}
       <span className="sr-only" aria-live="polite">
         {profile.callIQ} Call IQ · {iqTitle(profile.callIQ)}
+      </span>
+      <span className="sr-only" role="status" aria-live="polite">
+        {announcement}
       </span>
     </main>
   );

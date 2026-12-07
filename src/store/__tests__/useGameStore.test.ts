@@ -7,7 +7,12 @@ import {
   makeClaim,
   makeState,
 } from "../../engine/__tests__/fixtures";
-import { useGameStore } from "../useGameStore";
+import {
+  MAX_RECEIPTS,
+  capReceipts,
+  persistOptions,
+  useGameStore,
+} from "../useGameStore";
 
 function stubCall(id: string, status: Call["eval"]["status"]): Call {
   return {
@@ -170,5 +175,68 @@ describe("receipt fields on resolution (T8)", () => {
     const [call] = useGameStore.getState().calls;
     expect(call.receiptNo).toBe(1);
     expect(useGameStore.getState().profile.won).toBe(1);
+  });
+});
+
+describe("capReceipts (T9)", () => {
+  // Newest first, like the store: ids "r0" (newest) .. "r(n-1)" (oldest).
+  const resolved = (count: number) =>
+    Array.from({ length: count }, (_, index) => stubCall(`r${index}`, "WON"));
+
+  it("keeps the newest N resolved receipts and drops the oldest", () => {
+    const kept = capReceipts(resolved(5), 3);
+    expect(kept.map((call) => call.id)).toEqual(["r0", "r1", "r2"]);
+  });
+
+  it("never drops a pending call and does not count it toward the cap", () => {
+    const calls = [
+      stubCall("p1", "PENDING"),
+      ...resolved(3),
+      stubCall("p2", "PENDING"),
+    ];
+    const kept = capReceipts(calls, 2);
+    expect(kept.map((call) => call.id)).toEqual(["p1", "r0", "r1", "p2"]);
+  });
+
+  it("returns everything under the cap, in order", () => {
+    const calls = resolved(4);
+    expect(capReceipts(calls, 10)).toEqual(calls);
+  });
+
+  it("defaults to 200 receipts", () => {
+    expect(MAX_RECEIPTS).toBe(200);
+    expect(capReceipts(resolved(250))).toHaveLength(200);
+  });
+});
+
+describe("persistence options (T9)", () => {
+  it("saves at most 200 resolved receipts and no pending calls", () => {
+    const state = {
+      ...useGameStore.getState(),
+      calls: [
+        stubCall("pending", "PENDING"),
+        ...Array.from({ length: 230 }, (_, index) =>
+          stubCall(`r${index}`, index % 2 ? "LOST" : "WON"),
+        ),
+      ],
+    };
+
+    const saved = persistOptions.partialize!(state);
+
+    expect(saved.calls).toHaveLength(MAX_RECEIPTS);
+    expect(saved.calls[0].id).toBe("r0");
+    expect(saved.calls.some((call) => call.eval.status === "PENDING")).toBe(false);
+  });
+
+  it("has a migrate stub that passes a v1 snapshot through unchanged", async () => {
+    const snapshot = {
+      profile: createInitialProfile(),
+      calls: [],
+      huddleMode: true,
+      speed: 1,
+    };
+
+    expect(persistOptions.version).toBe(1);
+    expect(await persistOptions.migrate!(snapshot, 1)).toBe(snapshot);
   });
 });

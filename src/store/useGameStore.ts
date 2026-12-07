@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { persist, type PersistOptions } from "zustand/middleware";
 import { evaluate } from "../engine/evaluate";
 import { estimateChance, boldnessForChance } from "../engine/chance";
 import { applyResult, createInitialProfile } from "../engine/scoring";
@@ -12,6 +12,31 @@ import type {
   Profile,
   Settings,
 } from "../engine/types";
+
+/** DESIGN §13: keep at most this many resolved receipts. */
+export const MAX_RECEIPTS = 200;
+
+/**
+ * `calls` is newest first. Keeps every pending call and the newest `max`
+ * resolved ones, in their original order.
+ */
+export function capReceipts(
+  calls: readonly Call[],
+  max: number = MAX_RECEIPTS,
+): Call[] {
+  let resolvedKept = 0;
+  return calls.filter((call) => {
+    if (call.eval.status === "PENDING") return true;
+    resolvedKept += 1;
+    return resolvedKept <= max;
+  });
+}
+
+/** The slice of the store that is saved to localStorage. */
+type PersistedSlice = Pick<
+  GameState,
+  "profile" | "calls" | "huddleMode" | "speed"
+>;
 
 interface GameState {
   cursor: number;
@@ -54,6 +79,26 @@ interface GameState {
     lang: Call["lang"],
   ) => void;
 }
+
+/** Exported so tests can reach it: Node has no localStorage, so `persist` is inert there. */
+export const persistOptions: PersistOptions<GameState, PersistedSlice> = {
+  name: "cir:v1",
+  version: 1,
+  partialize: (state) => ({
+    profile: state.profile,
+    calls: capReceipts(
+      state.calls.filter((call) => call.eval.status !== "PENDING"),
+    ),
+    huddleMode: state.huddleMode,
+    speed: state.speed,
+  }),
+  // v1 is the first saved shape, so nothing to upgrade yet. When the shape
+  // changes: bump `version` and transform `persisted` by `version` here.
+  migrate: (persisted, version) => {
+    void version;
+    return persisted as PersistedSlice;
+  },
+};
 
 export const useGameStore = create<GameState>()(
   persist(
@@ -101,7 +146,7 @@ export const useGameStore = create<GameState>()(
       tick: (cursor, events, meta) => {
         const current = get();
         let profile = current.profile;
-        const calls = current.calls.map((call) => {
+        const calls = capReceipts(current.calls.map((call) => {
           if (call.eval.status !== "PENDING") return call;
           const evalState = evaluate(
             call.claim,
@@ -131,7 +176,7 @@ export const useGameStore = create<GameState>()(
             // Resolved total so far: keeps counting up even after old receipts are trimmed.
             receiptNo: profile.won + profile.lost + profile.void,
           };
-        });
+        }));
         set({ cursor, calls, profile });
       },
 
@@ -169,15 +214,6 @@ export const useGameStore = create<GameState>()(
           ),
         })),
     }),
-    {
-      name: "cir:v1",
-      version: 1,
-      partialize: (state) => ({
-        profile: state.profile,
-        calls: state.calls.filter((call) => call.eval.status !== "PENDING"),
-        huddleMode: state.huddleMode,
-        speed: state.speed,
-      }),
-    },
+    persistOptions,
   ),
 );
