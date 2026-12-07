@@ -13,7 +13,7 @@
 3. The LLM does exactly two jobs: (a) compile a fan's free text into a structured claim, (b) write a one-line caption. **It never decides whether a call was right.** A deterministic judge does.
 4. Do not add features that are not in this document. New ideas go to §19 and are only built after Stage 6 passes.
 5. Commit at the end of every stage: `stage-N: <summary>`.
-6. Secrets: `ANTHROPIC_API_KEY` lives only in `.env.local` and the hosting provider's env settings. Never in client code, never committed.
+6. Secrets: `MISTRAL_API_KEY` lives only in `.env.local` and the hosting provider's env settings. Never in client code, never committed.
 7. When this document is ambiguous, choose the simplest option, record it in `DECISIONS.md` (one line each), and continue.
 8. Ask the user before: changing the stack, adding a database, adding auth, or adding any dependency not listed in §4.
 
@@ -89,7 +89,7 @@ Playback pauses while the fan is composing a call (**Huddle mode**, default on, 
 - **Next.js (App Router) + TypeScript (strict) + Tailwind CSS**, deployed on **Vercel** (public URL required for submission).
 - **Zustand** (with `persist` middleware → `localStorage`) for client state.
 - **Framer Motion** for animation, **html-to-image** for receipt PNG export, **zod** for schema validation, **vitest** for tests.
-- **Anthropic SDK (`@anthropic-ai/sdk`)** called only from Next.js route handlers.
+- **Mistral SDK (`@mistralai/mistralai`)** called only from Next.js route handlers.
 - Browser **Web Speech API** for voice input (feature-detected; text input always works).
 - Fonts via `next/font/google`: Bricolage Grotesque (display), DM Sans (UI), IBM Plex Mono (receipt).
 - Node 20+, npm. No database.
@@ -120,11 +120,11 @@ call-it-receipts/
 ├─ src/
 │  ├─ app/                 # layout.tsx, page.tsx (Live), receipts/page.tsx, api/parse-claim/route.ts, api/caption/route.ts
 │  ├─ engine/              # types.ts normalize.ts replay.ts evaluate.ts chance.ts scoring.ts suggestions.ts (+ __tests__/)
-│  ├─ ai/                  # schemas.ts parsePrompt.ts captionPrompt.ts fallbackCaptions.ts anthropic.ts __golden__/parse-cases.json
+│  ├─ ai/                  # schemas.ts parsePrompt.ts captionPrompt.ts fallbackCaptions.ts mistral.ts __golden__/parse-cases.json
 │  ├─ store/useGameStore.ts
 │  ├─ components/          # ScoreHeader BallStrip PlaybackControls CallCard Composer ConfirmSheet RejectSheet ReceiptView ReceiptModal StatsHeader
 │  └─ lib/                 # share.ts format.ts speech.ts rateLimit.ts
-└─ .env.example            # ANTHROPIC_API_KEY, ANTHROPIC_MODEL_PARSE, ANTHROPIC_MODEL_CAPTION
+└─ .env.example            # MISTRAL_API_KEY, MISTRAL_MODEL_PARSE, MISTRAL_MODEL_CAPTION
 ```
 
 ### 4.4 Interfaces that keep it extensible
@@ -366,8 +366,8 @@ Computed once at lock and stored on the call. Clamp to **[0.02, 0.98]**.
 ## 10. AI layer
 
 ### 10.1 Models and configuration
-- Anthropic API via `@anthropic-ai/sdk`, server-side only. Env: `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL_PARSE` (default `claude-haiku-5-5`), `ANTHROPIC_MODEL_CAPTION` (default `claude-haiku-5-5`). **Verify current model IDs in the Anthropic docs before coding**; keep them in env so they can be swapped without code changes. A smaller, faster model is intended: latency matters more than depth here.
-- Use deterministic settings (temperature 0) for parsing where the model supports it; moderate creativity for captions.
+- Mistral API via `@mistralai/mistralai`, server-side only. Env: `MISTRAL_API_KEY`, `MISTRAL_MODEL_PARSE` (default `mistral-small-latest`), `MISTRAL_MODEL_CAPTION` (default `mistral-small-latest`). **Verify current model IDs and free-tier rate limits in the Mistral docs before coding**; keep them in env so they can be swapped without code changes. A smaller, faster model is intended: latency matters more than depth here.
+- Use deterministic settings (temperature 0) for parsing; moderate creativity (temperature ~0.7) for captions.
 - AI is used in the product at runtime (parse + caption). Claude is also the coding assistant during the build (mention in the submission note).
 
 ### 10.2 `POST /api/parse-claim`
@@ -381,10 +381,10 @@ type ParseResponse =
 ```
 Implementation:
 1. Rate limit (see 10.5), validate input with zod.
-2. Call Claude with **two tools** and `tool_choice: any`: `submit_claim` and `reject_claim`. The user text is wrapped in `<user_call>` tags and treated strictly as data.
+2. Call Mistral chat completions with **two function tools** and `tool_choice: "any"`, `parallel_tool_calls: false`: `submit_claim` and `reject_claim` (same two tools as before, now declared as Mistral `{ type: "function", function: { name, description, parameters: <json-schema> } }` entries). The user text is wrapped in `<user_call>` tags and treated strictly as data.
    - `submit_claim { claim: Claim, interpretation: string (≤140 chars), confidence: number 0..1, assumptions: string[] (≤3) }`
    - `reject_claim { reason: 'UNVERIFIABLE'|'AMBIGUOUS'|'PAST_EVENT'|'OFF_TOPIC', message: string (≤120 chars, friendly), suggestions: string[] (0..3 full callable sentences) }`
-3. Validate the tool output with zod + the §7.1 rules against `state` (roster, over numbers, etc.). If invalid, **retry once** appending the validation error to the conversation. If it fails again → `{ ok:false, reason:'INVALID', message:"I couldn't pin that down — try a simpler call or tap a suggestion.", suggestions: [] }`.
+3. Mistral returns the call in `response.choices[0].message.tool_calls[0].function.arguments` as a JSON string — `JSON.parse` it before validating. Validate with zod + the §7.1 rules against `state` (roster, over numbers, etc.). If invalid, **retry once** appending the validation error as a new user message. If it fails again → `{ ok:false, reason:'INVALID', message:"I couldn't pin that down — try a simpler call or tap a suggestion.", suggestions: [] }`.
 4. Timeout 8 s. Any network/API error → `AI_DOWN` (client shows suggestion chips, which work without AI).
 5. Never return raw model text to the client.
 
@@ -448,8 +448,8 @@ Case priority when several rows apply: VOID > LOST near miss > WON early > boldn
 
 ### 10.5 Guardrails, cost and abuse protection
 - Input caps: parse text ≤ 200 chars; caption payload fields length-capped; ignore requests with missing/invalid `state`.
-- Rate limit: in-memory per-IP limiter, 20 requests/minute across both routes (fine for a demo; note it is per serverless instance). Return `RATE_LIMITED` with a friendly message.
-- Put a **monthly spend limit** on the API key in the Anthropic console before publishing the link.
+- Rate limit: in-memory per-IP limiter, 20 requests/minute across both routes (fine for a demo; note it is per serverless instance) — **check Mistral's current free-tier requests-per-minute/second cap first and set this at or below it**, since a shared free key can be throttled by Mistral itself before this limiter ever triggers. Return `RATE_LIMITED` with a friendly message.
+- Put a **monthly spend/rate limit** in place on the Mistral API key (console setting if available; otherwise rely on the free-tier cap) before publishing the link.
 - Do not store user text server-side. Do not log full prompts in production.
 - The model never receives future deliveries or any outcome of the next ball (see §6.1).
 
@@ -677,7 +677,7 @@ Rule: finish a stage, run its gate, show the user the evidence, wait for a go-ah
 ---
 
 ## 17. Deployment
-- Vercel, Node runtime for the route handlers. Env vars: `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL_PARSE`, `ANTHROPIC_MODEL_CAPTION`, `NEXT_PUBLIC_SITE_URL`.
+- Vercel, Node runtime for the route handlers. Env vars: `MISTRAL_API_KEY`, `MISTRAL_MODEL_PARSE`, `MISTRAL_MODEL_CAPTION`, `NEXT_PUBLIC_SITE_URL`.
 - `data/match.json` is imported by the client; `data/raw/` is not shipped.
 - Metadata: title "Call-It Receipts", description "Call it. Lock it. Get the receipt.", static OG image (a sample receipt on the dark background).
 - The submitted link must work without login, on mobile and desktop, in Chrome and Safari.
@@ -690,7 +690,7 @@ Rule: finish a stage, run its gate, show the user the evidence, wait for a go-ah
 - [ ] Public URL works on a real phone (AI on and AI off).
 - [ ] 90-second demo script (below) passes.
 - [ ] Note ≤ 200 words matches what was actually built (edit it if a feature was cut).
-- [ ] No API keys in the repo or client bundle (`git grep -i anthropic_api_key` shows only `.env.example` and server code).
+- [ ] No API keys in the repo or client bundle (`git grep -i mistral_api_key` shows only `.env.example` and server code).
 - [ ] Footer carries "Just for fun. No money, no prizes." and the Cricsheet attribution.
 
 ### 18.2 90-second demo script
@@ -708,7 +708,7 @@ Also rehearse once with the API key removed: chips and fallback captions still w
 >
 > **Solution:** Call-It Receipts lets a fan type or speak any prediction in plain language (English or Hinglish). AI converts it into a precise, checkable claim and shows how it understood the call before the fan locks it. A deterministic engine then judges the call ball by ball and resolves it as early as possible, so the AI never decides who was right. Fans earn a Call IQ that rewards bold calls, build streaks, and get a thermal-printer-style receipt with an AI-written hype or roast line, ready to share in the group chat. The demo replays a real T20 match so it feels live.
 >
-> **AI tools:** Claude (Anthropic API) for turning free-text calls into structured claims and writing captions; Claude for design and coding assistance; browser Web Speech API for voice input.
+> **AI tools:** Mistral API (function calling) for turning free-text calls into structured claims and writing captions; Claude for design and coding assistance; browser Web Speech API for voice input.
 
 ---
 

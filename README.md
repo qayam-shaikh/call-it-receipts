@@ -12,7 +12,7 @@ receipt with Call IQ, streaks and an AI caption.
 - Next.js (App Router) + TypeScript strict + Tailwind CSS
 - Zustand (persisted to localStorage), Framer Motion, html-to-image
 - zod validation, Vitest
-- Anthropic SDK, server-side only (route handlers)
+- Mistral SDK, server-side only (route handlers)
 
 ## Scripts
 
@@ -29,7 +29,7 @@ npm run parse:eval # golden-set AI parse evaluation (Stage 2)
 
 ```bash
 cp .env.example .env.local
-# fill in ANTHROPIC_API_KEY and model IDs when testing the AI routes
+# fill in MISTRAL_API_KEY and model IDs when testing the AI routes
 ```
 
 The app must remain usable with no API key: quick-call chips and fallback
