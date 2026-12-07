@@ -1,0 +1,105 @@
+# HANDOFF — review fixes for Call-It Receipts
+
+> Any AI or human can pick this project up from this file alone.
+> Read order: this file -> `DESIGN.md` (source of truth) -> `DECISIONS.md` -> `AGENTS.md`.
+> Update this file after EVERY task (status table + progress log). Commit it with the task.
+
+## 0. Ground rules for whoever continues
+
+1. Work on branch `fix/review-pass` (created from `main`). One commit per task: `fix(Tn): <summary>`.
+2. `DESIGN.md` is the spec. Do not change the stack or add dependencies without asking the user
+   (§0.8). If a fix needs a design judgement call, add ONE line to `DECISIONS.md`.
+3. The engine in `src/engine/` stays pure and deterministic (no LLM, no `Date.now()`, no randomness).
+4. The LLM only (a) compiles a call into a claim and (b) writes a caption. It never judges.
+5. Next.js here is v16 with breaking changes: read `node_modules/next/dist/docs/` before using a
+   Next API you are unsure about (see `AGENTS.md`).
+6. Before committing, ALL of these must pass:
+   ```bash
+   npm run typecheck && npm test && npm run parse:eval -- --check && npm run build
+   ```
+7. Never print or commit `.env.local` values. Secrets live only there and in Vercel env settings.
+8. No gambling words anywhere in user-facing copy (bet, odds, stake, wager, jackpot, money, cash, prize).
+
+## 1. Project snapshot
+
+- App: Next.js 16 (App Router, Turbopack) + TS strict + Tailwind v4 + Zustand (persist, key `cir:v1`).
+- Match: Cricsheet 1298150, India v Pakistan, T20 WC 2022, MCG. Data in `data/match.json`.
+- AI: Gemini REST preferred (`GEMINI_API_KEY`), Mistral SDK fallback (`MISTRAL_API_KEY`).
+  Provider chooser: `src/ai/provider.ts`. Parse core: `src/ai/parseClaim.ts`.
+- Key dirs: `src/engine` (pure judge), `src/ai`, `src/app/api/*`, `src/components`, `src/store`.
+- Known baseline before this review pass: typecheck clean, 88 tests green, build OK, golden set valid
+  (33 cases). Live `npm run parse:eval` (needs API key) was NOT run by the reviewer.
+
+## 2. Task list (from the full code review). Status: TODO | DOING | DONE | DEFERRED
+
+| ID | Priority | Task | Status |
+|----|----------|------|--------|
+| T1 | P0 | AI captions: `/api/caption` must call the model (tone + lang), validate/blocklist, fall back; rate limit it; ReceiptModal fetches on open + on tone/lang toggle; Regenerate works | TODO |
+| T2 | P0 | Replay: autoplay on load; "Next over" must tick at 150 ms/ball (not instant setCursor); over-break pause goes AFTER the last ball of an over | TODO |
+| T3 | P0 | Receipts tab navigation must not wipe pending calls/replay (use next/link + init-once flag) | TODO |
+| T4 | P1 | RejectSheet quick-call chips must go straight to ConfirmSheet (prebuilt claim) when AI is down/rate-limited | TODO |
+| T5 | P1 | "Lock it" must never fail silently when re-validation fails; show a message | TODO |
+| T6 | P1 | Claim validation: bowler/batter/dismissedBatter/BATTER_OUT batter must be on the correct side; battingTeam filter must be the current batting team; reject `< 0` | TODO |
+| T7 | P1 | `nearMissBy` ("SO CLOSE") only for real shortfalls (>=, >, or closed ==), never 0, never for "no X" early losses | TODO |
+| T8 | P1 | Receipt completeness: SETTLED, CALL IQ old->new, STREAK, receipt no., barcode, site URL, stamp animation, "N BALLS EARLY" grammar; share: Download PNG + Copy caption + wa.me link, silent on user cancel, delayed revokeObjectURL | TODO |
+| T9 | P2 | UI gaps: progress dots, IQ sparkline on Receipts page, 200-receipt cap, persist `migrate` stub, dialog focus-trap + Esc, aria-live "Call resolved: ...", OG metadata | TODO |
+| T10 | P2 | Hydration: persisted store vs prerendered HTML (use `skipHydration` + rehydrate in effect, gate UI until ready); avoid first-paint flash of innings 1 | TODO |
+| T11 | P3 | Housekeeping: dedupe `ballLabel`/`formatZodError`, unused params, split `LiveScreen.tsx` into design components, README Node note | TODO |
+| T12 | P3 | ConfirmSheet What/Until/Who chips + assumption tweak control (back/forward over); `?debug=1` jump-to-over; moonshot confetti | DEFERRED until T1-T10 are done |
+
+## 3. Task details and acceptance criteria
+
+### T1 AI captions
+- Files: `src/ai/captionPrompt.ts` (new: prompt, payload builder, post-processing, blocklist),
+  `src/ai/captionModel.ts` (new: provider caller, plain text generation, no tools),
+  `src/app/api/caption/route.ts`, `src/components/ReceiptModal.tsx`, tests under `src/ai/__tests__`
+  and `src/app/api/caption/__tests__`.
+- Spec: DESIGN §10.3, §10.4, §10.5. Max 110 chars asked, hard cap 120 on a word boundary, trim,
+  strip wrapping quotes, blocklist `bet|odds|stake|wager|jackpot|money|rs\.|₹` -> fallback.
+  Temperature ~0.7. Timeout 6 s. Share the rate limiter `aiRateLimiter` with parse route.
+  Response `{ caption, source: "ai" | "fallback" }`, always HTTP 200.
+- Done when: unit tests cover post-processing, blocklist, no-key fallback, rate limit, AI success
+  (mock caller); tone/lang toggles in the modal fetch a new caption; with no key the fallback shows.
+
+### T2 Replay
+- Files: `src/components/LiveScreen.tsx`, `src/engine/replay.ts` (+ tests in `src/engine/__tests__`).
+- Pure helper `delayBeforeNext(events, cursor, speed)` in `replay.ts`: base interval, plus the
+  over break when the PREVIOUS delivered event `isLastOfOver`.
+- Next over = fast-forward state (target cursor from `nextOverCursor`), ticks every 150 ms via `tick()`
+  so pending calls resolve and receipts print; afterwards returns to the previous play/pause state.
+- Autoplay on first load when the match is not over.
+
+### T3 Tab navigation
+- `next/link` for Live<->Receipts. Add a non-persisted `replayInitialized` flag to the store;
+  `LiveScreen` only calls `resetReplayState` the first time (or when `?start=` differs on a full load).
+
+### T4/T5 Sheets
+- `RejectCall` gets `chips?: Suggestion[]` (deterministic quick calls). Tapping one closes the sheet and
+  opens ConfirmSheet with the prebuilt claim (no API call).
+- `lockConfirmed`: when `validateClaim` fails show an inline message in the sheet
+  ("The match moved on - tap Edit and call it again.") and keep the sheet open.
+
+### T6 Validation (`src/engine/schema.ts` -> `contextualError`)
+- `filters.bowler` in `meta.rosters[state.bowlingTeam]`; `filters.batter`, `filters.dismissedBatter`,
+  `BATTER_OUT.batter` in `meta.rosters[state.battingTeam]`; `filters.battingTeam === state.battingTeam`
+  for every non-MATCH_RESULT claim; comparator `<` with target 0 rejected.
+- Update/extend `src/engine/__tests__/schema.test.ts`; golden `--check` must still pass.
+
+### T7 Near miss (`src/engine/evaluate.ts`)
+- shortfall = `>=`: target-value; `>`: target+1-value; `==`: |target-value| only when window closed.
+  `nearMissBy` only when 1 <= shortfall <= max(1, round(0.1*target)). Record in DECISIONS.md.
+
+### T8 Receipt + share
+- Call gets optional `iqAfter`, `settledText`; `receiptNo` assigned on resolution in `store.tick`.
+- Layout per DESIGN §12.1. Barcode is decorative, derived from the receipt id.
+
+## 4. Things the reviewer could NOT verify (needs a human / real key / phone)
+- Live golden eval (`npm run parse:eval`, needs `GEMINI_API_KEY` or `MISTRAL_API_KEY`): pass-rate gate >= 90%.
+  Risk: Gemini schema conversion turns integer enum `innings: [1,2]` into string enum; check the model
+  still returns a number that zod accepts.
+- Receipt PNG on a real Android Chrome phone (fonts, torn edge, animation captured mid-print?).
+- Lighthouse mobile scores, Web Share on a phone, voice input on a phone.
+
+## 5. Progress log (append newest at the bottom)
+
+- 2026-12-07 11:07Z — Branch `fix/review-pass` created from `main`. Review findings captured above. No code changed yet.
