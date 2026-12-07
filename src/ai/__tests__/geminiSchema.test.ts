@@ -60,6 +60,15 @@ describe("Gemini schema conversion", () => {
       "over",
       "type",
     ]);
+    expect(
+      ((end.properties as Record<string, Record<string, unknown>>).type.enum),
+    ).toEqual([
+      "OVER_END",
+      "BALLS",
+      "INNINGS_END",
+      "BATTER_OUT",
+      "MATCH_END",
+    ]);
   });
 
   it("keeps both function declarations and their names", () => {

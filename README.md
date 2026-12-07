@@ -34,8 +34,9 @@ cp .env.example .env.local
 
 `GEMINI_MODEL_PARSE` / `GEMINI_MODEL_CAPTION` and the Mistral equivalents are
 optional overrides. Gemini is used whenever its key is present; Mistral is the
-fallback. The app must remain usable with no API key: quick-call chips and
-fallback captions work without AI.
+fallback. The default Gemini parse model is `gemini-3.5-flash-lite`. The app
+must remain usable with no API key: quick-call chips and fallback captions
+work without AI.
 
 ## Golden parse evaluation
 

@@ -43,7 +43,7 @@ describe("Gemini parse caller", () => {
   });
 
   it("exposes the configured model and base URL", () => {
-    expect(DEFAULT_GEMINI_PARSE_MODEL).toBe("gemini-2.5-flash");
+    expect(DEFAULT_GEMINI_PARSE_MODEL).toBe("gemini-3.5-flash-lite");
     expect(GEMINI_API_BASE).toContain("googleapis");
   });
 

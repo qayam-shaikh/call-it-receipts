@@ -28,6 +28,15 @@ function mergeObjectVariants(variants: unknown[]): JsonSchema | null {
     for (const [key, value] of Object.entries(variant.properties)) {
       if (properties[key] === undefined) {
         properties[key] = toGeminiSchema(value);
+      } else if (
+        key === "type" &&
+        isObjectSchema(properties[key]) &&
+        isObjectSchema(value)
+      ) {
+        const existing = properties[key] as JsonSchema;
+        const existingEnums = Array.isArray(existing.enum) ? existing.enum : [];
+        const variantEnums = Array.isArray(value.enum) ? value.enum : [];
+        existing.enum = [...new Set([...existingEnums, ...variantEnums])];
       }
     }
     const required = new Set(

@@ -1,7 +1,7 @@
 import type { ModelCaller, ModelToolCall } from "./parseClaim";
 import { GEMINI_PARSE_TOOLS } from "./geminiSchema";
 
-export const DEFAULT_GEMINI_PARSE_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_PARSE_MODEL = "gemini-3.5-flash-lite";
 
 export const GEMINI_API_BASE =
   "https://generativelanguage.googleapis.com/v1beta";
