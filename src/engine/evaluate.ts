@@ -175,11 +175,33 @@ function earlyStatus(
   }
 }
 
+/**
+ * "SO CLOSE" is only for a call that fell a little short of its target when
+ * the window CLOSED. Early losses (an overshoot on "no X", "at most N") are
+ * not near misses, and `<` / `<=` have no shortfall to measure. The caller
+ * only invokes this on window close, which is what `==` requires.
+ */
 function nearMissBy(claim: Claim, value: number): number | undefined {
   if (typeof claim.target !== "number") return undefined;
-  const difference = Math.abs(claim.target - value);
-  const tolerance = Math.max(1, Math.round(0.1 * claim.target));
-  return difference <= tolerance ? difference : undefined;
+  const target = claim.target;
+
+  let shortfall: number;
+  switch (claim.comparator) {
+    case ">=":
+      shortfall = target - value;
+      break;
+    case ">":
+      shortfall = target + 1 - value;
+      break;
+    case "==":
+      shortfall = Math.abs(target - value);
+      break;
+    default:
+      return undefined;
+  }
+
+  const tolerance = Math.max(1, Math.round(0.1 * target));
+  return shortfall >= 1 && shortfall <= tolerance ? shortfall : undefined;
 }
 
 function earlyByBallsFor(
@@ -310,8 +332,6 @@ export function evaluate(
       resolvedAtIdx = event.idx;
       if (early === "WON") {
         earlyByBalls = earlyByBallsFor(claim, event, legalBallsUsed);
-      } else {
-        nearMiss = nearMissBy(claim, value);
       }
       break;
     }

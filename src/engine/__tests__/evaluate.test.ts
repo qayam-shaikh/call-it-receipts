@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { evaluate } from "../evaluate";
+import type { Claim } from "../types";
 import {
   META,
+  type BallSpec,
   buildEvents,
   dots,
   makeClaim,
@@ -907,5 +909,173 @@ describe("§15 evaluate extras", () => {
     expect(result.status).toBe("PENDING");
     expect(result.value).toBe(0);
     expect(result.progress.legalBallsUsed).toBe(0);
+  });
+});
+
+describe("nearMissBy (T7)", () => {
+  const overOne = { type: "OVER_END", innings: 1, over: 1 } as const;
+
+  function overResult(balls: BallSpec[], claim: Claim) {
+    const events = buildEvents([
+      {
+        innings: 1,
+        battingTeam: "Pakistan",
+        bowlingTeam: "India",
+        overs: [balls],
+      },
+    ]);
+    return evaluate(claim, events, 0, events.length, META);
+  }
+
+  const six: BallSpec = { runsBat: 6 };
+  const four: BallSpec = { runsBat: 4 };
+
+  it(">= : a small closed shortfall is a near miss", () => {
+    const result = overResult(
+      [six, six, {}, {}, {}, {}],
+      makeClaim({
+        measure: "SIX",
+        comparator: ">=",
+        target: 3,
+        window: { end: overOne },
+      }),
+    );
+    expect(result.status).toBe("LOST");
+    expect(result.value).toBe(2);
+    expect(result.nearMissBy).toBe(1);
+  });
+
+  it(">= : a shortfall beyond max(1, 10% of target) is not a near miss", () => {
+    const result = overResult(
+      [six, six, {}, {}, {}, {}],
+      makeClaim({
+        measure: "SIX",
+        comparator: ">=",
+        target: 5,
+        window: { end: overOne },
+      }),
+    );
+    expect(result.status).toBe("LOST");
+    expect(result.nearMissBy).toBeUndefined();
+  });
+
+  it("applies the 10% rule to bigger targets (36 vs 40 is close, 36 vs 41 is not)", () => {
+    const allSixes = [six, six, six, six, six, six];
+    const total = (target: number) =>
+      overResult(
+        allSixes,
+        makeClaim({
+          measure: "RUNS_TOTAL",
+          comparator: ">=",
+          target,
+          window: { end: overOne },
+        }),
+      );
+    expect(total(40).nearMissBy).toBe(4);
+    expect(total(41).nearMissBy).toBeUndefined();
+  });
+
+  it("> : the shortfall is target + 1 - value, never 0", () => {
+    // "More than 2 sixes" with exactly 2: one six short, not zero.
+    const result = overResult(
+      [six, six, {}, {}, {}, {}],
+      makeClaim({
+        measure: "SIX",
+        comparator: ">",
+        target: 2,
+        window: { end: overOne },
+      }),
+    );
+    expect(result.status).toBe("LOST");
+    expect(result.nearMissBy).toBe(1);
+  });
+
+  it("== : a closed window that missed by one is a near miss", () => {
+    const result = overResult(
+      [six, six, {}, {}, {}, {}],
+      makeClaim({
+        measure: "SIX",
+        comparator: "==",
+        target: 3,
+        window: { end: overOne },
+      }),
+    );
+    expect(result.status).toBe("LOST");
+    expect(result.windowClosed).toBe(true);
+    expect(result.nearMissBy).toBe(1);
+  });
+
+  it("== : an early loss on a \"no X\" call is never a near miss", () => {
+    // "No boundary this over": the four on ball 2 ends it early, window open.
+    const result = overResult(
+      [{}, four, {}, {}, {}, {}],
+      makeClaim({
+        measure: "BOUNDARY",
+        comparator: "==",
+        target: 0,
+        window: { end: overOne },
+      }),
+    );
+    expect(result.status).toBe("LOST");
+    expect(result.windowClosed).toBe(false);
+    expect(result.nearMissBy).toBeUndefined();
+  });
+
+  it("== : losing on the final ball of the window is a near miss", () => {
+    const result = overResult(
+      [{}, {}, {}, {}, {}, four],
+      makeClaim({
+        measure: "BOUNDARY",
+        comparator: "==",
+        target: 0,
+        window: { end: overOne },
+      }),
+    );
+    expect(result.status).toBe("LOST");
+    expect(result.windowClosed).toBe(true);
+    expect(result.nearMissBy).toBe(1);
+  });
+
+  it("<= and < never report a near miss", () => {
+    // Early loss: two boundaries against "at most 1".
+    const early = overResult(
+      [four, four, {}, {}, {}, {}],
+      makeClaim({
+        measure: "BOUNDARY",
+        comparator: "<=",
+        target: 1,
+        window: { end: overOne },
+      }),
+    );
+    expect(early.status).toBe("LOST");
+    expect(early.nearMissBy).toBeUndefined();
+
+    // Closed loss: the boundary lands on the last ball against "fewer than 1".
+    const closed = overResult(
+      [{}, {}, {}, {}, {}, four],
+      makeClaim({
+        measure: "BOUNDARY",
+        comparator: "<",
+        target: 1,
+        window: { end: overOne },
+      }),
+    );
+    expect(closed.status).toBe("LOST");
+    expect(closed.windowClosed).toBe(true);
+    expect(closed.nearMissBy).toBeUndefined();
+  });
+
+  it("a won call never carries a near miss", () => {
+    const result = overResult(
+      [six, six, six, {}, {}, {}],
+      makeClaim({
+        measure: "SIX",
+        comparator: ">=",
+        target: 3,
+        window: { end: overOne },
+      }),
+    );
+    expect(result.status).toBe("WON");
+    expect(result.nearMissBy).toBeUndefined();
   });
 });
