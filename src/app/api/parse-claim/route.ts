@@ -10,6 +10,7 @@ import { checkAiBudget } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 const INVALID_INPUT: ParseResponse = {
   ok: false,

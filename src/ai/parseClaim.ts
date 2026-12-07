@@ -26,7 +26,7 @@ export interface ModelToolCall {
 
 export type ModelCaller = (input: ModelCallInput) => Promise<ModelToolCall>;
 
-const DEFAULT_TIMEOUT_MS = 8_000;
+const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_ATTEMPTS = 2;
 
 const INVALID_RESPONSE: ParseResponse = {

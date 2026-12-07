@@ -2,7 +2,7 @@ import { Mistral } from "@mistralai/mistralai";
 import { PARSE_TOOLS } from "./parsePrompt";
 import type { ModelCaller, ModelToolCall } from "./parseClaim";
 
-export const PARSE_TIMEOUT_MS = 8_000;
+export const PARSE_TIMEOUT_MS = 20_000;
 
 /**
  * Real Mistral caller for the parse route. The SDK returns tool arguments as a

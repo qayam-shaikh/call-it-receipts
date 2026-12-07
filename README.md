@@ -45,7 +45,9 @@ work without AI.
 
 ## Deploy
 
-See [DEPLOY.md](DEPLOY.md) for Vercel steps and environment variables.
+See [DEPLOY.md](DEPLOY.md) for Vercel steps, environment variables, and troubleshooting.
+
+Production app: [https://call-it-receipts.vercel.app](https://call-it-receipts.vercel.app). Deployment details and verification are recorded in [docs/PRODUCTION-DEPLOYMENT-2026-12-07.md](docs/PRODUCTION-DEPLOYMENT-2026-12-07.md).
 
 ## Golden parse evaluation
 

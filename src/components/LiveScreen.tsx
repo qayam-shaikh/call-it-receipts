@@ -234,7 +234,7 @@ export default function LiveScreen() {
     setReject(null);
     try {
       const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 8_000);
+      const timeout = window.setTimeout(() => controller.abort(), 25_000);
       const response = await fetch("/api/parse-claim", {
         method: "POST",
         headers: { "content-type": "application/json" },
