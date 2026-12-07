@@ -1,90 +1,100 @@
 # Call-It Receipts
 
-Call it. Lock it. Get the receipt.
+**Call it. Lock it. Get the receipt.**
 
-**Live demo:** https://call-it-receipts.vercel.app  ·  Replays India v Pakistan, T20 World Cup 2022 (MCG), ball by ball.
+Every cricket fan makes calls during a match: *"Kohli hits a six this over"*, *"no boundary till the 17th"*.
+Call-It Receipts turns those calls into proof. Say it in your own words, lock it in, and if you're right you get a shareable receipt.
 
-An AI-powered prediction receipt for cricket fans watching a live T20. Type or
-speak any call in plain language; AI compiles it into a precise, checkable claim;
-a deterministic engine judges it ball by ball and prints a shareable thermal
-receipt with Call IQ, streaks and an AI caption.
+**▶ Live demo: [call-it-receipts.vercel.app](https://call-it-receipts.vercel.app)** (best on a phone)
 
-## Stack
+<p align="center">
+  <img src="docs/screenshot-live.png" alt="Live screen: score card, recent balls, replay controls and the call box" width="320">
+</p>
 
-- Next.js (App Router) + TypeScript strict + Tailwind CSS
-- Zustand (persisted to localStorage), Framer Motion, html-to-image
-- zod validation, Vitest
-- Gemini REST (preferred) and Mistral SDK, server-side only (route handlers)
+The demo replays **India v Pakistan, T20 World Cup 2022 (MCG)** ball by ball, so it feels live.
 
-## Scripts
+---
 
-```bash
-npm run dev        # local dev server
-npm run build      # production build
-npm run test       # engine tests (Vitest)
-npm run typecheck  # tsc --noEmit
-npm run normalize  # rebuild data/match.json from data/raw
-npm run parse:eval # golden-set AI parse evaluation (Stage 2)
+## How it works
+
+1. **Call it.** Type or speak any call in plain language, or tap a quick-call chip.
+2. **Check it.** AI turns the words into a precise claim and shows it back: *what*, *until when*, *who*, plus the **chance at call** (Safe / Spicy / Moonshot). Unclear? Nudge the window ◀ ▶ before locking.
+3. **Lock it.** Only balls bowled *after* the lock count.
+4. **Watch it settle.** A deterministic engine judges the call ball by ball and settles it the moment the result is certain.
+5. **Get the receipt.** A thermal-printer style receipt with a stamp (**CALLED IT**, **SO CLOSE**, …), Call IQ change, streak and an AI caption (hype / roast / analyst, English or Hinglish). Share it to WhatsApp or download it as a PNG.
+
+**Call IQ** rewards bold calls: landing a 10% Moonshot earns far more than a 90% safe call.
+Just for fun. No money, no prizes.
+
+## What makes it work
+
+- **AI reads, it never judges.** The LLM only (1) compiles a call into a structured claim and (2) writes a caption. Win or loss is decided by pure TypeScript, so results are fair and reproducible.
+- **No peeking at the future.** The AI only ever sees the match state up to the current ball, never what happens next.
+- **Validated claims.** Every AI output is checked with zod plus match rules (right player on the right side, a window that hasn't closed yet). Vague calls like *"Kohli will look nervous"* get a friendly rejection with checkable rewrites.
+- **Works without AI.** If the API is down or rate-limited, quick-call chips and template captions keep the app fully usable.
+- **Protects a free-tier key.** Shared limits per visitor and per server instance, with a graceful fallback instead of errors.
+- **Tested.** 209 unit tests (engine, scoring, validation, API routes, store) and a 33-case golden set for the AI parser.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U[Fan: text / voice] --> P[/api/parse-claim/]
+  P -->|match state up to now| L[LLM: Gemini, Mistral fallback]
+  L -->|structured claim| V[zod + match-rule validation]
+  V --> C[Confirm sheet: chips, chance, tweak]
+  C -->|Lock it| S[(Zustand store, saved in the browser)]
+  R[Ball-by-ball replay] --> E[Deterministic engine]
+  S --> E
+  E -->|WON / LOST / VOID| RC[Receipt + share]
+  RC --> CP[/api/caption/] --> L
 ```
 
-## Requirements
+| Folder | Role |
+|---|---|
+| `src/engine` | Pure judge: claim schema, evaluation, chance, scoring, replay. No AI, no clock, no randomness. |
+| `src/ai` | Prompts, provider adapters (Gemini REST, Mistral SDK), parse and caption logic |
+| `src/app/api` | `parse-claim` and `caption` route handlers (server-side keys only) |
+| `src/components` | Live screen, call sheets, receipt, replay controls |
+| `src/store` | Zustand state, saved in the browser |
+| `data/match.json` | Normalized Cricsheet match (built by `scripts/normalize-cricsheet.ts`) |
 
-- Node.js 24 (the project is developed and verified with Node 24; check with `node --version`)
-- npm 11 or newer
+**Stack:** Next.js 16 (App Router) · TypeScript (strict) · Tailwind CSS v4 · Zustand · zod · Framer Motion · html-to-image · Vitest
 
-## Environment
+## Run locally
 
-```bash
-cp .env.example .env.local
-# fill in GEMINI_API_KEY (preferred) or MISTRAL_API_KEY; models have defaults
-```
-
-`GEMINI_MODEL_PARSE` / `GEMINI_MODEL_CAPTION` and the Mistral equivalents are
-optional overrides. Gemini is used whenever its key is present; Mistral is the
-fallback. The default Gemini parse model is `gemini-3.5-flash-lite`. The app
-must remain usable with no API key: quick-call chips and fallback captions
-work without AI.
-
-## Deploy
-
-See [docs/DEPLOY.md](docs/DEPLOY.md) for Vercel steps, environment variables, and troubleshooting.
-
-Production app: [https://call-it-receipts.vercel.app](https://call-it-receipts.vercel.app). Deployment details and verification are recorded in [docs/PRODUCTION-DEPLOYMENT-2026-12-07.md](docs/PRODUCTION-DEPLOYMENT-2026-12-07.md).
-
-## Golden parse evaluation
+Requires **Node.js 24** and **npm 11+**.
 
 ```bash
-npm run parse:eval -- --check  # validate the golden cases, no API key needed
-npm run parse:eval             # live run (needs GEMINI_API_KEY or MISTRAL_API_KEY)
+npm install
+cp .env.example .env.local   # add GEMINI_API_KEY (or MISTRAL_API_KEY)
+npm run dev                  # http://localhost:3000
 ```
 
-The live run prints pass/fail per case, the pass rate, reject-reason accuracy,
-invalid roster names and p50 latency. It exits nonzero if the Stage 2 gate
-fails (≥ 90% pass, all rejects correct, no invalid names, p50 < 1.5 s).
+The app runs without a key too (quick calls and template captions only).
 
-## Match data
+| Command | What it does |
+|---|---|
+| `npm test` | Unit tests (Vitest) |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run build` | Production build |
+| `npm run parse:eval -- --check` | Validate the golden parse set (no API calls) |
+| `npm run parse:eval` | Live AI parse accuracy run (uses ~33 API requests) |
+| `npm run normalize` | Rebuild `data/match.json` from raw Cricsheet data |
 
-The demo replays **India vs Pakistan, ICC Men's T20 World Cup, Melbourne,
-23 Oct 2022** (Cricsheet match `1298150`), normalized to `data/match.json` by
-`scripts/normalize-cricsheet.ts`. Raw Cricsheet JSON lives in `data/raw/` and is
-never imported by the client.
-
-Match data from [Cricsheet](https://cricsheet.org), licensed under the
-[Open Data Commons Attribution License (ODC-By) 1.0](https://opendatacommons.org/licenses/by/1.0/).
-
-## Product rules
-
-- Just for fun. No money, no prizes.
-- The LLM compiles claims and writes captions; it never decides a verdict.
-- Only deliveries after the lock count toward a call.
+Handy URL options: `?start=2.17` starts at innings 2, over 17; `?debug=1` adds a jump-to-over control.
 
 ## Docs
 
 | File | What it is |
 |---|---|
-| [docs/DESIGN.md](docs/DESIGN.md) | Full product + technical spec |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | One-line log of judgement calls |
-| [docs/HANDOFF.md](docs/HANDOFF.md) | Review findings, task list and progress log |
-| [docs/DEPLOY.md](docs/DEPLOY.md) | Vercel deploy steps and env vars |
+| [docs/DESIGN.md](docs/DESIGN.md) | Full product and technical spec |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Log of judgement calls |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | Review findings and fix log |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Vercel deploy steps and environment variables |
 | [docs/DEPLOYMENT-LOG.md](docs/DEPLOYMENT-LOG.md) | Production deploy record and smoke test |
 
+## Data and license
+
+Match data from [Cricsheet](https://cricsheet.org) (match `1298150`), licensed under the
+[Open Data Commons Attribution License (ODC-By) 1.0](https://opendatacommons.org/licenses/by/1.0/).
