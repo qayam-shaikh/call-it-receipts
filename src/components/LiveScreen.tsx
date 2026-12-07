@@ -33,12 +33,24 @@ interface ConfirmCall {
   interpretation: string;
   confidence?: number;
   assumptions?: string[];
+  /** Shown inside the sheet when "Lock it" is refused. */
+  error?: string;
 }
 
 interface RejectCall {
   reason: ParseFailureReason;
   message: string;
   suggestions: string[];
+  /** Deterministic quick calls: tapping one skips the AI and opens the confirm sheet. */
+  chips?: Suggestion[];
+}
+
+const MATCH_MOVED_ON =
+  "The match moved on - tap Edit and call it again.";
+
+/** Reasons where the AI could not help, so quick-call chips replace AI suggestions. */
+function aiUnavailable(reason: ParseFailureReason): boolean {
+  return reason === "AI_DOWN" || reason === "RATE_LIMITED";
 }
 
 interface SpeechRecognitionLike {
@@ -215,7 +227,11 @@ export default function LiveScreen() {
   function lockConfirmed() {
     if (!confirm) return;
     const validation = validateClaim(confirm.claim, state, meta);
-    if (!validation.ok) return;
+    if (!validation.ok) {
+      // Never fail silently: the state moved since the call was read.
+      setConfirm({ ...confirm, error: MATCH_MOVED_ON });
+      return;
+    }
     lockCall(
       confirm.rawText,
       validation.claim,
@@ -258,14 +274,18 @@ export default function LiveScreen() {
         setReject({
           reason: parsed.reason,
           message: parsed.message,
-          suggestions: parsed.suggestions,
+          suggestions: aiUnavailable(parsed.reason) ? [] : parsed.suggestions,
+          chips: aiUnavailable(parsed.reason)
+            ? suggestions.slice(0, 3)
+            : undefined,
         });
       }
     } catch {
       setReject({
         reason: "AI_DOWN",
         message: "The call reader is unavailable. Tap a quick call instead.",
-        suggestions: suggestions.slice(0, 3).map((item) => item.label),
+        suggestions: [],
+        chips: suggestions.slice(0, 3),
       });
     } finally {
       setParsing(false);
@@ -586,6 +606,14 @@ export default function LiveScreen() {
                 {confirm.assumptions[0]}
               </p>
             )}
+            {confirm.error && (
+              <p
+                role="alert"
+                className="mt-3 rounded-app-sm border border-loss/40 bg-loss/10 p-3 text-sm text-loss"
+              >
+                {confirm.error}
+              </p>
+            )}
             <div className="mt-4">
               {(() => {
                 const chance = estimateChance(confirm.claim, state);
@@ -639,6 +667,24 @@ export default function LiveScreen() {
               That call needs a tweak
             </h2>
             <p className="mt-3 text-sm text-muted">{reject.message}</p>
+            {reject.chips && reject.chips.length > 0 && (
+              <div className="mt-4 space-y-2">
+                {reject.chips.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => {
+                      // No AI call: the chip already carries its claim.
+                      setReject(null);
+                      openConfirm(chip);
+                    }}
+                    className="min-h-11 w-full rounded-app-sm border border-line bg-surface-2 px-3 text-left text-sm"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            )}
             {reject.suggestions.length > 0 && (
               <div className="mt-4 space-y-2">
                 {reject.suggestions.map((suggestion) => (
