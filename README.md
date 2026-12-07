@@ -12,7 +12,7 @@ receipt with Call IQ, streaks and an AI caption.
 - Next.js (App Router) + TypeScript strict + Tailwind CSS
 - Zustand (persisted to localStorage), Framer Motion, html-to-image
 - zod validation, Vitest
-- Mistral SDK, server-side only (route handlers)
+- Gemini REST (preferred) and Mistral SDK, server-side only (route handlers)
 
 ## Scripts
 
@@ -29,11 +29,24 @@ npm run parse:eval # golden-set AI parse evaluation (Stage 2)
 
 ```bash
 cp .env.example .env.local
-# fill in MISTRAL_API_KEY and model IDs when testing the AI routes
+# fill in GEMINI_API_KEY (preferred) or MISTRAL_API_KEY; models have defaults
 ```
 
-The app must remain usable with no API key: quick-call chips and fallback
-captions work without AI.
+`GEMINI_MODEL_PARSE` / `GEMINI_MODEL_CAPTION` and the Mistral equivalents are
+optional overrides. Gemini is used whenever its key is present; Mistral is the
+fallback. The app must remain usable with no API key: quick-call chips and
+fallback captions work without AI.
+
+## Golden parse evaluation
+
+```bash
+npm run parse:eval -- --check  # validate the golden cases, no API key needed
+npm run parse:eval             # live run (needs GEMINI_API_KEY or MISTRAL_API_KEY)
+```
+
+The live run prints pass/fail per case, the pass rate, reject-reason accuracy,
+invalid roster names and p50 latency. It exits nonzero if the Stage 2 gate
+fails (≥ 90% pass, all rejects correct, no invalid names, p50 < 1.5 s).
 
 ## Match data
 

@@ -8,10 +8,20 @@ One line per ambiguous choice, per DESIGN.md §0.7.
 - Next.js 16.5 scaffold uses Turbopack and `@tailwindcss/turbopack` for Tailwind v4; kept as generated.
 - Removed the scaffold's `cacheComponents` and `partialPrefetching` flags; the app is client-state heavy and the default rendering behavior is the simplest option.
 - `@types/node` bumped from `^20` to `^24` to satisfy Vitest 5's peer range on Node 24.
-- Stage scripts run with Node 24's native TypeScript support; `scripts/package.json` sets `"type": "module"` so they run as ESM without warnings.
+- `normalize` runs with Node 24's native TypeScript support; `scripts/package.json` sets `"type": "module"` so it runs as ESM without warnings.
+- `parse:eval` runs through `jiti` (already installed via Next/Vitest) because it imports the app's extensionless TypeScript module graph, which native Node ESM cannot resolve; no new package was declared.
 - `.env.example` includes `NEXT_PUBLIC_SITE_URL` in addition to the three §4.3 variables because §17 uses it for share text and metadata.
-- AI layer uses Mistral per the updated DESIGN.md: `@mistralai/mistralai`, `MISTRAL_API_KEY` / `MISTRAL_MODEL_PARSE` / `MISTRAL_MODEL_CAPTION`; tool arguments arrive as a JSON string and are parsed before zod validation.
-- `parse:eval` is a stub until Stage 2, when the golden set exists.
+- AI layer keeps the Mistral adapter from DESIGN.md (`@mistralai/mistralai`, `MISTRAL_API_KEY` / `MISTRAL_MODEL_PARSE` / `MISTRAL_MODEL_CAPTION`) and adds a Gemini REST adapter because the available Mistral workspace returns HTTP 402 `billing_no_api_budget_configured`. Gemini is used when `GEMINI_API_KEY` is set; Mistral remains the fallback. No Gemini SDK dependency was added (plain `fetch`), and both adapters share the same `ModelCaller` contract and tool source.
+- Mistral tool arguments arrive as a JSON string and are parsed before zod validation; Gemini returns function arguments as an object, and numeric `target` strings are coerced back to numbers before validation.
+- A provider API/network failure (including Mistral 402 / Gemini 429) maps to `AI_DOWN` with HTTP 200 so the app stays usable; the server log records the error name and HTTP status but never the prompt or fan text.
+- `parse:eval` is now the real golden-set runner; `--check` validates every golden expectation without an API key. The live run calls the same `parseClaim` core and provider chooser as the route, bypasses only the HTTP wrapper and in-memory limiter, and spaces requests by 7 s to stay inside Gemini's free-tier requests-per-minute cap.
+- Parse input is normalized before length checks: control characters become spaces, whitespace collapses, and the result must be 3..200 characters (§10.2).
+- The parse route rejects a `MatchState` whose teams, roster, batter/bowler identities or target do not match `data/match.json`; this keeps forged or stale state away from the model.
+- Rate limiting is an in-memory fixed window, 10 requests/minute per IP, shared by all AI routes (per serverless instance as §10.5 warns); this is below Gemini free-tier limits and DESIGN.md's 20/minute ceiling. Blocked calls return HTTP 200 `RATE_LIMITED` with `Retry-After`.
+- The model receives a derived state with `nextBall`, `ballsLeftInOver` and `runsNeeded`, but no future deliveries or match result. Fan text is HTML-escaped inside `<user_call>` so it cannot close the tag.
+- The 8 s parse deadline covers both attempts; a validation retry gets only the remaining time. Copy over the §10.2 length caps is clipped on a word boundary instead of failing an otherwise valid call.
+- Golden rejects use OFF_TOPIC for gibberish, off-topic questions and prompt injection, UNVERIFIABLE for a player outside the XI, and AMBIGUOUS for names matching multiple roster players.
+- Golden states use the §7.2 illustrative context (2.14.3, Kohli 40*) against the real roster; they are not the actual score at that point in the real match.
 - Added `@vitest/coverage-v8` as dev-only test tooling to satisfy the Stage 1 line-coverage gate for `evaluate.ts`; it is not an app dependency.
 - `suggestionsForState` returns no chips once the match is over: no claim can pass §7.1 then, and §11.4 swaps the composer for the match-over summary.
 - Reloading the page resets the replay and clears pending calls; resolved receipts and the profile persist (§13).

@@ -11,10 +11,10 @@
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "normalize": "node scripts/normalize-cricsheet.ts",
-    "parse:eval": "node scripts/parse-eval.ts"
+    "parse:eval": "jiti scripts/parse-eval.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0",
+    "@mistralai/mistralai": "^4.1.0",
     "framer-motion": "^15.0.1",
     "html-to-image": "^1.11.13",
     "next": "16.5.0",
