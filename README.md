@@ -84,6 +84,11 @@ The app runs without a key too (quick calls and template captions only).
 
 Handy URL options: `?start=2.17` starts at innings 2, over 17; `?debug=1` adds a jump-to-over control.
 
+## AI tools used
+
+- **In the product:** Google Gemini (claim parsing with structured output, captions), Mistral as fallback, browser speech recognition for voice input.
+- **To build it:** Claude Code, OpenCode (DeepSeek model) and GitHub Copilot for planning, coding, code review and testing.
+
 ## Docs
 
 | File | What it is |
