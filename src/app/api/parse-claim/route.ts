@@ -32,7 +32,7 @@ function json(
   });
 }
 
-function rateLimited(retryAfterSeconds: number): ParseResponse {
+function rateLimited(): ParseResponse {
   return {
     ok: false,
     reason: "RATE_LIMITED",
@@ -45,7 +45,7 @@ function rateLimited(retryAfterSeconds: number): ParseResponse {
 export async function POST(request: Request): Promise<Response> {
   const decision = aiRateLimiter.check(clientIp(request));
   if (!decision.allowed) {
-    return json(rateLimited(decision.retryAfterSeconds), {
+    return json(rateLimited(), {
       "retry-after": String(decision.retryAfterSeconds),
     });
   }

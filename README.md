@@ -25,6 +25,11 @@ npm run normalize  # rebuild data/match.json from data/raw
 npm run parse:eval # golden-set AI parse evaluation (Stage 2)
 ```
 
+## Requirements
+
+- Node.js 24 (the project is developed and verified with Node 24; check with `node --version`)
+- npm 11 or newer
+
 ## Environment
 
 ```bash

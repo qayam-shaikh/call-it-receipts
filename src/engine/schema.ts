@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatZodError } from "../lib/zod";
 import type { Claim, MatchMeta, MatchState } from "./types";
 
 const measureSchema = z.enum([
@@ -205,16 +206,6 @@ function contextualError(
   }
 
   return null;
-}
-
-function formatZodError(error: z.ZodError): string {
-  return error.issues
-    .map((issue) =>
-      issue.path.length > 0
-        ? `${issue.path.join(".")}: ${issue.message}`
-        : issue.message,
-    )
-    .join("; ");
 }
 
 export function validateClaim(

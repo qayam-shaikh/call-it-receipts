@@ -25,7 +25,7 @@ function noWicketThisOver(state: MatchState): Suggestion {
   };
 }
 
-function wicketInNextBalls(state: MatchState, n: number): Suggestion {
+function wicketInNextBalls(n: number): Suggestion {
   return {
     label: "Wicket in the next 3 balls",
     claim: {
@@ -95,7 +95,7 @@ export function suggestionsForState(state: MatchState): Suggestion[] {
   const first =
     ballsLeftInOver > 0
       ? noWicketThisOver(state)
-      : wicketInNextBalls(state, Math.min(3, state.legalBallsLeftInnings));
+      : wicketInNextBalls(Math.min(3, state.legalBallsLeftInnings));
 
   let second: Suggestion;
   if (ballsLeftInOver === 0 && state.over >= 20) {

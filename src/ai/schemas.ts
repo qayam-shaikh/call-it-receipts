@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { claimSchema } from "../engine/schema";
+export { formatZodError } from "../lib/zod";
 import type { MatchMeta, MatchState } from "../engine/types";
 
 export const MAX_PARSE_TEXT_LENGTH = 200;
@@ -117,16 +118,6 @@ export const rejectClaimArgsSchema = z.object({
   message: shortCopy(120),
   suggestions: z.array(shortCopy(120)).max(3).default([]),
 });
-
-export function formatZodError(error: z.ZodError): string {
-  return error.issues
-    .map((issue) =>
-      issue.path.length > 0
-        ? `${issue.path.join(".")}: ${issue.message}`
-        : issue.message,
-    )
-    .join("; ");
-}
 
 function sameStringSet(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
