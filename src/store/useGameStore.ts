@@ -33,6 +33,16 @@ interface GameState {
   ) => void;
   tick: (cursor: number, events: readonly import("../engine/types").BallEvent[], meta: MatchMeta) => void;
   resetReplayState: (cursor: number) => void;
+  updateCallCaption: (
+    id: string,
+    caption: string,
+    source: "ai" | "fallback",
+  ) => void;
+  updateCallPresentation: (
+    id: string,
+    tone: Call["tone"],
+    lang: Call["lang"],
+  ) => void;
 }
 
 export const useGameStore = create<GameState>()(
@@ -108,6 +118,20 @@ export const useGameStore = create<GameState>()(
           cursor,
           playing: false,
           calls: state.calls.filter((call) => call.eval.status !== "PENDING"),
+        })),
+
+      updateCallCaption: (id, caption, source) =>
+        set((state) => ({
+          calls: state.calls.map((call) =>
+            call.id === id ? { ...call, caption, captionSource: source } : call,
+          ),
+        })),
+
+      updateCallPresentation: (id, tone, lang) =>
+        set((state) => ({
+          calls: state.calls.map((call) =>
+            call.id === id ? { ...call, tone, lang } : call,
+          ),
         })),
     }),
     {

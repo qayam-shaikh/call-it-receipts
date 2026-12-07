@@ -16,6 +16,7 @@ import type { BallEvent, MatchMeta, MatchState } from "../engine/types";
 import type { Claim } from "../engine/types";
 import type { ParseFailureReason, ParseResponse } from "../ai/types";
 import { useGameStore } from "../store/useGameStore";
+import ReceiptModal from "./ReceiptModal";
 
 const match = matchData as unknown as {
   meta: MatchMeta;
@@ -86,7 +87,9 @@ export default function LiveScreen() {
   const [text, setText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [micSupported, setMicSupported] = useState(false);
+  const [receiptCallId, setReceiptCallId] = useState<string | null>(null);
   const huddleWasPlaying = useRef(false);
+  const seenResolved = useRef(new Set<string>());
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -107,6 +110,19 @@ export default function LiveScreen() {
         typeof speechWindow.webkitSpeechRecognition === "function",
     );
   }, []);
+
+  useEffect(() => {
+    const resolved = calls.find(
+        (call) =>
+          call.eval.status !== "PENDING" &&
+          call.iqDelta !== undefined &&
+          !seenResolved.current.has(call.id),
+    );
+    if (resolved) {
+        seenResolved.current.add(resolved.id);
+        setReceiptCallId(resolved.id);
+    }
+  }, [calls]);
 
   useEffect(() => {
     if (!playing || confirm) return;
@@ -420,14 +436,23 @@ export default function LiveScreen() {
                   />
                 </div>
                 {call.eval.status !== "PENDING" && (
-                  <p className="mt-2 text-xs">
-                    {call.iqDelta !== undefined
-                      ? `IQ ${call.iqDelta >= 0 ? "+" : ""}${call.iqDelta}`
-                      : ""}
-                    {call.streakAfter !== undefined
-                      ? ` · Streak ${call.streakAfter}`
-                      : ""}
-                  </p>
+                  <div className="mt-2 flex items-center justify-between">
+                    <p className="text-xs">
+                      {call.iqDelta !== undefined
+                        ? `IQ ${call.iqDelta >= 0 ? "+" : ""}${call.iqDelta}`
+                        : ""}
+                      {call.streakAfter !== undefined
+                        ? ` · Streak ${call.streakAfter}`
+                        : ""}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setReceiptCallId(call.id)}
+                      className="h-9 rounded-full border border-line px-3 text-xs"
+                    >
+                      Receipt
+                    </button>
+                  </div>
                 )}
               </article>
             ))}
@@ -495,6 +520,10 @@ export default function LiveScreen() {
           <footer className="text-center font-mono text-[9px] text-muted">
             Just for fun. No money, no prizes. · Match data from Cricsheet · ODC-By 1.0
           </footer>
+          <nav className="mt-2 grid grid-cols-2 text-center text-xs" aria-label="Bottom navigation">
+            <span className="py-2 text-accent">Live</span>
+            <a className="py-2 text-muted" href="/receipts">Receipts</a>
+          </nav>
         </div>
       </section>
 
@@ -596,6 +625,16 @@ export default function LiveScreen() {
           </div>
         </div>
       )}
+      {receiptCallId &&
+        (() => {
+          const receiptCall = calls.find((call) => call.id === receiptCallId);
+          return receiptCall ? (
+            <ReceiptModal
+              call={receiptCall}
+              onClose={() => setReceiptCallId(null)}
+            />
+          ) : null;
+        })()}
       <span className="sr-only" aria-live="polite">
         {profile.callIQ} Call IQ · {iqTitle(profile.callIQ)}
       </span>
