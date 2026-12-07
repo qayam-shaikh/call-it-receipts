@@ -1,0 +1,124 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { evaluate } from "../engine/evaluate";
+import { estimateChance, boldnessForChance } from "../engine/chance";
+import { applyResult, createInitialProfile } from "../engine/scoring";
+import type {
+  Call,
+  Claim,
+  MatchMeta,
+  MatchState,
+  Profile,
+  Settings,
+} from "../engine/types";
+
+interface GameState {
+  cursor: number;
+  playing: boolean;
+  speed: Settings["speed"];
+  huddleMode: boolean;
+  calls: Call[];
+  profile: Profile;
+  setCursor: (cursor: number) => void;
+  setPlaying: (playing: boolean) => void;
+  setSpeed: (speed: Settings["speed"]) => void;
+  setHuddleMode: (enabled: boolean) => void;
+  lockCall: (
+    rawText: string,
+    claim: Claim,
+    interpretation: string,
+    state: MatchState,
+    meta: MatchMeta,
+    events: readonly import("../engine/types").BallEvent[],
+  ) => void;
+  tick: (cursor: number, events: readonly import("../engine/types").BallEvent[], meta: MatchMeta) => void;
+  resetReplayState: (cursor: number) => void;
+}
+
+export const useGameStore = create<GameState>()(
+  persist(
+    (set, get) => ({
+      cursor: 0,
+      playing: false,
+      speed: 1,
+      huddleMode: true,
+      calls: [],
+      profile: createInitialProfile(),
+
+      setCursor: (cursor) => set({ cursor }),
+      setPlaying: (playing) => set({ playing }),
+      setSpeed: (speed) => set({ speed }),
+      setHuddleMode: (huddleMode) => set({ huddleMode }),
+
+      lockCall: (rawText, claim, interpretation, state, meta, events) => {
+        const current = get();
+        const call: Call = {
+          id: `${Date.now()}-${current.calls.length + 1}`,
+          rawText,
+          claim,
+          interpretation,
+          lock: {
+            cursor: current.cursor,
+            innings: state.innings,
+            over: state.over,
+            ball: state.legalBallsInOver,
+            scoreText: `${state.score}/${state.wickets}`,
+          },
+          chance: estimateChance(claim, state),
+          boldness: boldnessForChance(estimateChance(claim, state)),
+          eval: evaluate(claim, events, current.cursor, current.cursor, meta),
+          tone: "hype",
+          lang: "en",
+          createdAt: new Date().toISOString(),
+        };
+        set({ calls: [call, ...current.calls] });
+      },
+
+      tick: (cursor, events, meta) => {
+        const current = get();
+        let profile = current.profile;
+        const calls = current.calls.map((call) => {
+          if (call.eval.status !== "PENDING") return call;
+          const evalState = evaluate(
+            call.claim,
+            events,
+            call.lock.cursor,
+            cursor,
+            meta,
+          );
+          if (evalState.status === "PENDING") {
+            return { ...call, eval: evalState };
+          }
+          if (call.iqDelta !== undefined) return { ...call, eval: evalState };
+
+          const resolved = applyResult(profile, evalState.status, call.chance);
+          profile = resolved.profile;
+          return {
+            ...call,
+            eval: evalState,
+            iqDelta: resolved.iqDelta,
+            streakAfter: resolved.streakAfter,
+          };
+        });
+        set({ cursor, calls, profile });
+      },
+
+      resetReplayState: (cursor) =>
+        set((state) => ({
+          cursor,
+          playing: false,
+          calls: state.calls.filter((call) => call.eval.status !== "PENDING"),
+        })),
+    }),
+    {
+      name: "cir:v1",
+      version: 1,
+      partialize: (state) => ({
+        profile: state.profile,
+        calls: state.calls.filter((call) => call.eval.status !== "PENDING"),
+        huddleMode: state.huddleMode,
+        speed: state.speed,
+      }),
+    },
+  ),
+);

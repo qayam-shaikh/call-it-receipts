@@ -1,0 +1,392 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import matchData from "../../data/match.json";
+import {
+  cursorForStart,
+  delayAfterEvent,
+  nextOverCursor,
+} from "../engine/replay";
+import { deriveState } from "../engine/replay";
+import { estimateChance, boldnessForChance } from "../engine/chance";
+import { validateClaim } from "../engine/schema";
+import { suggestionsForState, type Suggestion } from "../engine/suggestions";
+import { iqTitle } from "../engine/scoring";
+import type { BallEvent, MatchMeta, MatchState } from "../engine/types";
+import { useGameStore } from "../store/useGameStore";
+
+const match = matchData as unknown as {
+  meta: MatchMeta;
+  events: BallEvent[];
+};
+const events = match.events;
+const meta = match.meta;
+
+function ballClass(event: BallEvent): string {
+  if (event.wicket) return "border-loss bg-loss/15 text-loss";
+  if (event.extrasType === "wides" || event.extrasType === "noballs") {
+    return "border-pending text-pending";
+  }
+  if (event.isSix) return "border-six bg-six text-ink";
+  if (event.isFour) return "border-four bg-four/20 text-four";
+  if (event.runsTotal === 0) return "border-line text-muted";
+  return "border-line bg-surface-2 text-text";
+}
+
+function scoreText(state: MatchState): string {
+  const over = `${state.over}.${state.legalBallsInOver}`;
+  return `${state.battingTeam} ${state.score}/${state.wickets} (${over})`;
+}
+
+export default function LiveScreen() {
+  const {
+    cursor,
+    playing,
+    speed,
+    huddleMode,
+    calls,
+    profile,
+    setCursor,
+    setPlaying,
+    setSpeed,
+    setHuddleMode,
+    lockCall,
+    tick,
+    resetReplayState,
+  } = useGameStore();
+  const [confirm, setConfirm] = useState<Suggestion | null>(null);
+  const huddleWasPlaying = useRef(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const start = params.get("start") ?? "2.12";
+    const [inningsText, overText] = start.split(".");
+    const innings = inningsText === "1" ? 1 : 2;
+    const over = Math.max(1, Math.min(20, Number.parseInt(overText ?? "12", 10)));
+    resetReplayState(cursorForStart(events, innings, over));
+  }, [resetReplayState]);
+
+  useEffect(() => {
+    if (!playing || confirm) return;
+    if (cursor >= events.length) {
+      setPlaying(false);
+      return;
+    }
+    const event = events[cursor];
+    const timeout = window.setTimeout(() => {
+      const next = cursor + 1;
+      tick(next, events, meta);
+      if (next >= events.length) setPlaying(false);
+    }, delayAfterEvent(event, speed));
+    return () => window.clearTimeout(timeout);
+  }, [confirm, cursor, playing, setPlaying, speed, tick]);
+
+  const state = useMemo(() => deriveState(events, cursor, meta), [cursor]);
+  const suggestions = useMemo(() => suggestionsForState(state), [state]);
+  const last12 = events
+    .slice(Math.max(0, cursor - 12), cursor)
+    .map((event) => event);
+  const needed =
+    state.innings === 2 && meta.target
+      ? Math.max(0, meta.target - state.score)
+      : null;
+
+  function openConfirm(suggestion: Suggestion) {
+    if (huddleMode) {
+      huddleWasPlaying.current = playing;
+      setPlaying(false);
+    }
+    setConfirm(suggestion);
+  }
+
+  function closeConfirm() {
+    setConfirm(null);
+    if (huddleMode && huddleWasPlaying.current) setPlaying(true);
+  }
+
+  function lockConfirmed() {
+    if (!confirm) return;
+    const validation = validateClaim(confirm.claim, state, meta);
+    if (!validation.ok) return;
+    lockCall(
+      confirm.label,
+      validation.claim,
+      confirm.label,
+      state,
+      meta,
+      events,
+    );
+    closeConfirm();
+  }
+
+  function jumpNextOver() {
+    setCursor(nextOverCursor(events, cursor));
+  }
+
+  return (
+    <main className="mx-auto min-h-dvh w-full max-w-[460px] px-4 pb-28 pt-5">
+      <header className="flex items-center justify-between" aria-label="Top bar">
+        <span className="font-display text-2xl font-extrabold tracking-tight">
+          CALL-IT
+        </span>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full border border-accent/40 bg-accent px-3 py-1.5 font-mono text-xs font-bold text-ink">
+            IQ {profile.callIQ}
+          </span>
+          <span className="rounded-full border border-line bg-surface px-3 py-1.5 font-mono text-xs">
+            {profile.streak > 0 ? `🔥 ${profile.streak}` : "0"}
+          </span>
+        </div>
+      </header>
+
+      <section className="mt-5 rounded-app border border-line bg-surface p-4 shadow-app">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
+              Replay · feels live
+            </p>
+            <p className="mt-1 font-display text-3xl font-bold">{scoreText(state)}</p>
+          </div>
+          <span className="mt-1 h-2 w-2 rounded-full bg-accent shadow-[0_0_12px_rgba(255,210,63,.8)]" />
+        </div>
+        {needed !== null ? (
+          <p className="mt-2 text-sm text-muted">
+            Need {needed} from {state.legalBallsLeftInnings}
+          </p>
+        ) : (
+          <p className="mt-2 text-sm text-muted">{meta.resultText}</p>
+        )}
+        <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+          <div>
+            <span className="text-muted">Striker </span>
+            <strong>{state.striker}</strong>
+            {state.batterRuns[state.striker] !== undefined
+              ? ` ${state.batterRuns[state.striker]}`
+              : ""}
+          </div>
+          <div>
+            <span className="text-muted">Bowler </span>
+            <strong>{state.bowler}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-4" aria-label="Recent deliveries">
+        <div className="flex gap-2 overflow-hidden">
+          {last12.length === 0 ? (
+            <span className="text-sm text-muted">Waiting for the replay</span>
+          ) : (
+            last12.map((event) => (
+              <span
+                key={event.idx}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-xs ${ballClass(event)}`}
+              >
+                {event.wicket
+                  ? "W"
+                  : event.extrasType === "wides"
+                    ? "wd"
+                    : event.extrasType === "noballs"
+                      ? "nb"
+                      : String(event.runsTotal)}
+              </span>
+            ))
+          )}
+        </div>
+      </section>
+
+      <section className="mt-4 flex items-center gap-2" aria-label="Playback controls">
+        <button
+          type="button"
+          onClick={() => setPlaying(!playing)}
+          className="flex h-11 min-w-11 items-center justify-center rounded-app-sm border border-line bg-surface px-4"
+          aria-label={playing ? "Pause replay" : "Play replay"}
+        >
+          {playing ? "Ⅱ" : "▶"}
+        </button>
+        <div className="flex rounded-app-sm border border-line bg-surface p-1">
+          {([1, 2, 4] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setSpeed(value)}
+              className={`h-9 min-w-11 rounded-lg px-2 font-mono text-xs ${
+                speed === value ? "bg-accent text-ink" : "text-muted"
+              }`}
+            >
+              {value}×
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={jumpNextOver}
+          className="ml-auto h-11 rounded-app-sm border border-line bg-surface px-3 text-sm"
+        >
+          Next over
+        </button>
+      </section>
+
+      <section className="mt-5" aria-labelledby="calls-heading">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 id="calls-heading" className="font-display text-lg font-bold">
+            Calls
+          </h2>
+          <label className="flex items-center gap-2 text-xs text-muted">
+            <input
+              type="checkbox"
+              checked={huddleMode}
+              onChange={(event) => setHuddleMode(event.target.checked)}
+            />
+            Huddle
+          </label>
+        </div>
+        {calls.length === 0 ? (
+          <p className="rounded-app border border-dashed border-line p-4 text-sm text-muted">
+            No calls locked yet.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {calls.map((call) => (
+              <article
+                key={call.id}
+                className="rounded-app border border-line bg-surface p-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold">{call.rawText}</p>
+                    <p className="mt-1 text-xs text-muted">{call.interpretation}</p>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-1 font-mono text-[10px] ${
+                      call.eval.status === "WON"
+                        ? "bg-win/15 text-win"
+                        : call.eval.status === "LOST"
+                          ? "bg-loss/15 text-loss"
+                          : call.eval.status === "VOID"
+                            ? "text-muted"
+                            : "bg-pending/15 text-pending"
+                    }`}
+                  >
+                    {call.eval.status === "PENDING"
+                      ? "PENDING"
+                      : call.eval.status === "WON"
+                        ? "CALLED IT"
+                        : call.eval.status === "LOST"
+                          ? "NOT QUITE"
+                          : "VOID"}
+                  </span>
+                </div>
+                <div className="mt-3 flex items-center justify-between text-xs text-muted">
+                  <span>
+                    Locked at {call.lock.over}.{call.lock.ball}
+                  </span>
+                  <span>
+                    Value {call.eval.value}
+                    {call.eval.progress.legalBallsTotal
+                      ? ` · ${call.eval.progress.legalBallsUsed}/${call.eval.progress.legalBallsTotal}`
+                      : ""}
+                  </span>
+                </div>
+                <div
+                  className="mt-2 h-1.5 overflow-hidden rounded-full bg-line"
+                  aria-label={`Chance at call ${Math.round(call.chance * 100)} percent`}
+                >
+                  <div
+                    className="h-full rounded-full bg-accent"
+                    style={{ width: `${Math.round(call.chance * 100)}%` }}
+                  />
+                </div>
+                {call.eval.status !== "PENDING" && (
+                  <p className="mt-2 text-xs">
+                    {call.iqDelta !== undefined
+                      ? `IQ ${call.iqDelta >= 0 ? "+" : ""}${call.iqDelta}`
+                      : ""}
+                    {call.streakAfter !== undefined
+                      ? ` · Streak ${call.streakAfter}`
+                      : ""}
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-3 backdrop-blur">
+        <div className="mx-auto max-w-[460px]">
+          {state.legalBallsLeftInnings > 0 && (
+            <div className="mb-2 grid grid-cols-3 gap-2">
+              {suggestions.slice(0, 3).map((suggestion) => (
+                <button
+                  key={suggestion.label}
+                  type="button"
+                  onClick={() => openConfirm(suggestion)}
+                  className="min-h-11 rounded-full border border-line bg-surface px-2 text-xs leading-tight"
+                >
+                  {suggestion.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <footer className="text-center font-mono text-[9px] text-muted">
+            Just for fun. No money, no prizes. · Match data from Cricsheet · ODC-By 1.0
+          </footer>
+        </div>
+      </section>
+
+      {confirm && (
+        <div
+          className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 px-4 pb-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-title"
+        >
+          <div className="w-full max-w-[460px] rounded-app border border-line bg-surface p-5 shadow-app">
+            <h2 id="confirm-title" className="font-display text-xl font-bold">
+              Did I get that right?
+            </h2>
+            <p className="mt-3 text-lg">{confirm.label}</p>
+            <div className="mt-4">
+              {(() => {
+                const chance = estimateChance(confirm.claim, state);
+                return (
+                  <>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted">Chance at call</span>
+                      <strong>{Math.round(chance * 100)}% · {boldnessForChance(chance)}</strong>
+                    </div>
+                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-line">
+                      <div
+                        className="h-full rounded-full bg-accent"
+                        style={{ width: `${Math.round(chance * 100)}%` }}
+                      />
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={closeConfirm}
+                className="h-12 rounded-app-sm border border-line"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={lockConfirmed}
+                className="h-12 rounded-app-sm bg-accent font-bold text-ink"
+              >
+                Lock it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <span className="sr-only" aria-live="polite">
+        {profile.callIQ} Call IQ · {iqTitle(profile.callIQ)}
+      </span>
+    </main>
+  );
+}
