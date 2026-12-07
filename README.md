@@ -43,6 +43,10 @@ fallback. The default Gemini parse model is `gemini-3.5-flash-lite`. The app
 must remain usable with no API key: quick-call chips and fallback captions
 work without AI.
 
+## Deploy
+
+See [DEPLOY.md](DEPLOY.md) for Vercel steps and environment variables.
+
 ## Golden parse evaluation
 
 ```bash
