@@ -84,6 +84,9 @@ interface GameState {
 export const persistOptions: PersistOptions<GameState, PersistedSlice> = {
   name: "cir:v1",
   version: 1,
+  // Hydrate after mount (see `hydrateStore`), so the first client render matches
+  // the prerendered HTML instead of showing saved receipts too early.
+  skipHydration: true,
   partialize: (state) => ({
     profile: state.profile,
     calls: capReceipts(
@@ -217,3 +220,21 @@ export const useGameStore = create<GameState>()(
     persistOptions,
   ),
 );
+
+let hydration: Promise<void> | null = null;
+
+/**
+ * Loads the saved profile and receipts from localStorage, once per page load.
+ * Later calls (the Live screen remounting after the Receipts tab) share the
+ * same promise: rehydrating again would overwrite pending calls with the saved
+ * list. Resolves immediately where there is no storage (Node, private mode).
+ */
+export function hydrateStore(): Promise<void> {
+  if (!hydration) {
+    const persistApi = useGameStore.persist;
+    hydration = persistApi
+      ? Promise.resolve(persistApi.rehydrate()).then(() => undefined)
+      : Promise.resolve();
+  }
+  return hydration;
+}

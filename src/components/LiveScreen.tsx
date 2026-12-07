@@ -18,6 +18,7 @@ import type { BallEvent, MatchMeta, MatchState } from "../engine/types";
 import type { Claim } from "../engine/types";
 import type { ParseFailureReason, ParseResponse } from "../ai/types";
 import { useGameStore } from "../store/useGameStore";
+import { useStoreReady } from "../store/useStoreReady";
 import ReceiptModal from "./ReceiptModal";
 import Dialog from "./Dialog";
 import ProgressDots from "./ProgressDots";
@@ -97,7 +98,9 @@ export default function LiveScreen() {
     lockCall,
     tick,
     initReplay,
+    replayInitialized,
   } = useGameStore();
+  const storeReady = useStoreReady();
   const [confirm, setConfirm] = useState<ConfirmCall | null>(null);
   const [reject, setReject] = useState<RejectCall | null>(null);
   const [text, setText] = useState("");
@@ -116,6 +119,8 @@ export default function LiveScreen() {
   // Runs once per page load (the store ignores later calls), so coming back
   // from the Receipts tab keeps the replay position and pending calls.
   useEffect(() => {
+    // A store write before hydration would overwrite the saved receipts.
+    if (!storeReady) return;
     const params = new URLSearchParams(window.location.search);
     const start = params.get("start") ?? "2.12";
     const [inningsText, overText] = start.split(".");
@@ -123,7 +128,7 @@ export default function LiveScreen() {
     const over = Math.max(1, Math.min(20, Number.parseInt(overText ?? "12", 10)));
     const startCursor = cursorForStart(events, innings, over);
     initReplay(startCursor, startCursor < events.length);
-  }, [initReplay]);
+  }, [initReplay, storeReady]);
 
   useEffect(() => {
     const speechWindow = window as unknown as {
@@ -331,6 +336,19 @@ export default function LiveScreen() {
     fastResume.current = playing;
     setPlaying(false);
     setFastTarget(nextOverCursor(events, cursor));
+  }
+
+  // Until the saved state is loaded and the replay has its start position, show
+  // a neutral shell: no flash of innings 1, no server/client mismatch.
+  if (!storeReady || !replayInitialized) {
+    return (
+      <main id="main-content" className="mx-auto min-h-dvh w-full max-w-[460px] px-4 pt-5">
+        <p className="font-display text-2xl font-extrabold">CALL-IT</p>
+        <p className="mt-6 font-mono text-xs text-muted" role="status">
+          Loading the replay…
+        </p>
+      </main>
+    );
   }
 
   return (

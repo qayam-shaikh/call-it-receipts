@@ -7,9 +7,11 @@ import IqSparkline from "../../components/IqSparkline";
 import { iqTitle, winRate } from "../../engine/scoring";
 import type { Call } from "../../engine/types";
 import { useGameStore } from "../../store/useGameStore";
+import { useStoreReady } from "../../store/useStoreReady";
 
 export default function ReceiptsPage() {
   const { calls, profile } = useGameStore();
+  const storeReady = useStoreReady();
   const resolved = calls.filter((call) => call.eval.status !== "PENDING");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = calls.find((call) => call.id === selectedId) ?? null;
@@ -18,6 +20,17 @@ export default function ReceiptsPage() {
     (best, call) => (!best || call.chance < best.chance ? call : best),
     null,
   );
+
+  if (!storeReady) {
+    return (
+      <main id="main-content" className="mx-auto min-h-dvh w-full max-w-[460px] px-4 pt-5">
+        <p className="font-display text-2xl font-extrabold">CALL-IT</p>
+        <p className="mt-6 font-mono text-xs text-muted" role="status">
+          Loading receipts…
+        </p>
+      </main>
+    );
+  }
 
   return (
     <main id="main-content" className="mx-auto min-h-dvh w-full max-w-[460px] px-4 pb-10 pt-5">
