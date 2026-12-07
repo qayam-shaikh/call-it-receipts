@@ -90,6 +90,7 @@ export default function LiveScreen() {
   const [receiptCallId, setReceiptCallId] = useState<string | null>(null);
   const huddleWasPlaying = useRef(false);
   const seenResolved = useRef(new Set<string>());
+  const receiptReady = useRef(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -112,6 +113,17 @@ export default function LiveScreen() {
   }, []);
 
   useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      receiptReady.current = true;
+      for (const call of useGameStore.getState().calls) {
+        if (call.eval.status !== "PENDING") seenResolved.current.add(call.id);
+      }
+    }, 750);
+    return () => window.clearTimeout(timeout);
+  }, []);
+
+  useEffect(() => {
+    if (!receiptReady.current) return;
     const resolved = calls.find(
         (call) =>
           call.eval.status !== "PENDING" &&
@@ -263,7 +275,7 @@ export default function LiveScreen() {
   }
 
   return (
-    <main className="mx-auto min-h-dvh w-full max-w-[460px] px-4 pb-28 pt-5">
+    <main id="main-content" className="mx-auto min-h-dvh w-full max-w-[460px] px-4 pb-28 pt-5">
       <header className="flex items-center justify-between" aria-label="Top bar">
         <span className="font-display text-2xl font-extrabold tracking-tight">
           CALL-IT

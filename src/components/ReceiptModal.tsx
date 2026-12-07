@@ -97,7 +97,7 @@ export default function ReceiptModal({ call, onClose }: Props) {
       <div className="max-h-[94dvh] w-full max-w-[390px] overflow-y-auto">
         <div
           ref={receiptRef}
-          className="mx-auto w-full max-w-[360px] bg-paper px-5 py-6 text-ink shadow-app"
+          className="receipt-paper mx-auto w-full max-w-[360px] bg-paper px-5 py-6 text-ink shadow-app"
           style={{
             backgroundImage:
               "radial-gradient(rgba(27,27,27,.08) 0.6px, transparent 0.7px)",

@@ -18,7 +18,7 @@ export default function ReceiptsPage() {
   );
 
   return (
-    <main className="mx-auto min-h-dvh w-full max-w-[460px] px-4 pb-10 pt-5">
+    <main id="main-content" className="mx-auto min-h-dvh w-full max-w-[460px] px-4 pb-10 pt-5">
       <header className="flex items-center justify-between">
         <a href="/" className="font-display text-2xl font-extrabold">
           CALL-IT

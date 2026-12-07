@@ -70,4 +70,48 @@
     background: var(--accent);
     color: var(--ink);
   }
+
+  :focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.receipt-paper {
+  position: relative;
+  animation: receipt-print 900ms steps(14, end) both;
+  clip-path: polygon(
+    0 0, 100% 0, 100% calc(100% - 7px),
+    96% calc(100% - 2px), 92% calc(100% - 7px),
+    88% calc(100% - 2px), 84% calc(100% - 7px),
+    80% calc(100% - 2px), 76% calc(100% - 7px),
+    72% calc(100% - 2px), 68% calc(100% - 7px),
+    64% calc(100% - 2px), 60% calc(100% - 7px),
+    56% calc(100% - 2px), 52% calc(100% - 7px),
+    48% calc(100% - 2px), 44% calc(100% - 7px),
+    40% calc(100% - 2px), 36% calc(100% - 7px),
+    32% calc(100% - 2px), 28% calc(100% - 7px),
+    24% calc(100% - 2px), 20% calc(100% - 7px),
+    16% calc(100% - 2px), 12% calc(100% - 7px),
+    8% calc(100% - 2px), 4% calc(100% - 7px),
+    0 calc(100% - 2px)
+  );
+}
+
+@keyframes receipt-print {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
 }

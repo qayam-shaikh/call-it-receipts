@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, DM_Sans, IBM_Plex_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 import "./globals.css";
@@ -27,12 +27,24 @@ export const metadata: Metadata = {
   description: "Call it. Lock it. Get the receipt.",
 };
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#0b0f14",
+};
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body
         className={`${bricolage.variable} ${dmSans.variable} ${plexMono.variable}`}
       >
+        <a
+          href="#main-content"
+          className="fixed left-3 top-3 z-[100] -translate-y-20 rounded-app-sm bg-accent px-4 py-3 font-bold text-ink focus:translate-y-0"
+        >
+          Skip to content
+        </a>
         {children}
       </body>
     </html>
