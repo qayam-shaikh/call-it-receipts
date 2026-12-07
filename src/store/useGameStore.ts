@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { evaluate } from "../engine/evaluate";
 import { estimateChance, boldnessForChance } from "../engine/chance";
 import { applyResult, createInitialProfile } from "../engine/scoring";
+import { lockScoreLabel, settledLabel } from "../lib/receipt";
 import type {
   Call,
   Claim,
@@ -81,7 +82,11 @@ export const useGameStore = create<GameState>()(
             innings: state.innings,
             over: state.over,
             ball: state.legalBallsInOver,
-            scoreText: `${state.score}/${state.wickets}`,
+            scoreText: lockScoreLabel(
+              state.battingTeam,
+              state.score,
+              state.wickets,
+            ),
           },
           chance: estimateChance(claim, state),
           boldness: boldnessForChance(estimateChance(claim, state)),
@@ -112,11 +117,19 @@ export const useGameStore = create<GameState>()(
 
           const resolved = applyResult(profile, evalState.status, call.chance);
           profile = resolved.profile;
+          const settledEvent =
+            evalState.resolvedAtIdx !== undefined
+              ? events[evalState.resolvedAtIdx]
+              : undefined;
           return {
             ...call,
             eval: evalState,
             iqDelta: resolved.iqDelta,
+            iqAfter: resolved.profile.callIQ,
             streakAfter: resolved.streakAfter,
+            settledText: settledEvent ? settledLabel(settledEvent) : undefined,
+            // Resolved total so far: keeps counting up even after old receipts are trimmed.
+            receiptNo: profile.won + profile.lost + profile.void,
           };
         });
         set({ cursor, calls, profile });

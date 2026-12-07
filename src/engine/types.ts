@@ -153,7 +153,11 @@ export interface Call {
   boldness: Boldness;
   eval: EvalState;
   iqDelta?: number;
+  /** Call IQ after this call was scored (the receipt shows `+20 -> 120`). */
+  iqAfter?: number;
   streakAfter?: number;
+  /** Over.ball the call resolved on, e.g. "16.6". */
+  settledText?: string;
   caption?: string;
   captionSource?: "ai" | "fallback";
   tone: "hype" | "roast" | "analyst";

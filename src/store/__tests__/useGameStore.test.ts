@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createInitialProfile } from "../../engine/scoring";
 import type { Call } from "../../engine/types";
+import {
+  META,
+  buildEvents,
+  makeClaim,
+  makeState,
+} from "../../engine/__tests__/fixtures";
 import { useGameStore } from "../useGameStore";
 
 function stubCall(id: string, status: Call["eval"]["status"]): Call {
@@ -62,5 +69,106 @@ describe("initReplay", () => {
   it("does not autoplay when the match is already over", () => {
     useGameStore.getState().initReplay(240, false);
     expect(useGameStore.getState().playing).toBe(false);
+  });
+});
+
+describe("receipt fields on resolution (T8)", () => {
+  // Over 1 of innings 1: a wicket falls on ball 3, no six in the over.
+  const events = buildEvents([
+    {
+      innings: 1,
+      battingTeam: "Pakistan",
+      bowlingTeam: "India",
+      overs: [
+        [
+          {},
+          {},
+          { wicket: { playerOut: "Babar Azam", kind: "bowled" } },
+          {},
+          {},
+          {},
+        ],
+      ],
+    },
+  ]);
+  const lockState = makeState({
+    innings: 1,
+    over: 1,
+    legalBallsInOver: 0,
+    score: 0,
+    wickets: 0,
+    battingTeam: "Pakistan",
+    bowlingTeam: "India",
+    striker: "Babar Azam",
+    nonStriker: "Mohammad Rizwan",
+    bowler: "B Kumar",
+    target: undefined,
+    legalBallsLeftInnings: 120,
+    batterRuns: {},
+  });
+  const window = { end: { type: "BALLS", n: 6 } } as const;
+
+  it("stamps IQ after, settled ball and a running receipt number", () => {
+    useGameStore.setState({ cursor: 0, calls: [], profile: createInitialProfile() });
+    const store = useGameStore.getState();
+    store.lockCall(
+      "a wicket",
+      makeClaim({ measure: "WICKET", comparator: ">=", target: 1, window }),
+      "A wicket falls",
+      lockState,
+      META,
+      events,
+    );
+    store.lockCall(
+      "a six",
+      makeClaim({ measure: "SIX", comparator: ">=", target: 1, window }),
+      "A six is hit",
+      lockState,
+      META,
+      events,
+    );
+    const byText = (text: string) =>
+      useGameStore.getState().calls.find((call) => call.rawText === text)!;
+
+    expect(byText("a wicket").lock.scoreText).toBe("PAK 0/0");
+    expect(byText("a wicket").receiptNo).toBeUndefined();
+
+    // Ball 3: the wicket call is called early; the six call is still open.
+    useGameStore.getState().tick(3, events, META);
+    const wicket = byText("a wicket");
+    expect(wicket.eval.status).toBe("WON");
+    expect(wicket.receiptNo).toBe(1);
+    expect(wicket.settledText).toBe("1.3");
+    expect(wicket.iqAfter).toBe(useGameStore.getState().profile.callIQ);
+    expect(wicket.streakAfter).toBe(1);
+    expect(byText("a six").receiptNo).toBeUndefined();
+
+    // End of the over: the six call loses on its last ball.
+    useGameStore.getState().tick(6, events, META);
+    const six = byText("a six");
+    expect(six.eval.status).toBe("LOST");
+    expect(six.receiptNo).toBe(2);
+    expect(six.settledText).toBe("1.6");
+    expect(six.streakAfter).toBe(0);
+    expect(six.iqAfter).toBe(useGameStore.getState().profile.callIQ);
+    // The first receipt keeps its own snapshot.
+    expect(byText("a wicket").iqAfter).not.toBe(six.iqAfter);
+  });
+
+  it("does not renumber a receipt that was already scored", () => {
+    useGameStore.setState({ cursor: 0, calls: [], profile: createInitialProfile() });
+    useGameStore.getState().lockCall(
+      "a wicket",
+      makeClaim({ measure: "WICKET", comparator: ">=", target: 1, window }),
+      "A wicket falls",
+      lockState,
+      META,
+      events,
+    );
+    useGameStore.getState().tick(3, events, META);
+    useGameStore.getState().tick(6, events, META);
+    const [call] = useGameStore.getState().calls;
+    expect(call.receiptNo).toBe(1);
+    expect(useGameStore.getState().profile.won).toBe(1);
   });
 });
