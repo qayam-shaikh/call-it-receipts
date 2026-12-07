@@ -21,6 +21,7 @@ import CallComposer from "./CallComposer";
 import CallSheets, { type ConfirmCall, type RejectCall } from "./CallSheets";
 import CallsList from "./CallsList";
 import LiveMatchSummary from "./LiveMatchSummary";
+import MoonshotConfetti from "./MoonshotConfetti";
 import ReceiptModal from "./ReceiptModal";
 import ReplayControls from "./ReplayControls";
 
@@ -63,6 +64,7 @@ export default function LiveScreen() {
     lockCall,
     tick,
     initReplay,
+    resetReplayState,
     replayInitialized,
   } = useGameStore();
   const storeReady = useStoreReady();
@@ -76,6 +78,8 @@ export default function LiveScreen() {
   const [announcement, setAnnouncement] = useState("");
   // Cursor the "Next over" fast-forward is heading to, or null when not running.
   const [fastTarget, setFastTarget] = useState<number | null>(null);
+  const [debug, setDebug] = useState(false);
+  const [moonshotBurstId, setMoonshotBurstId] = useState<string | null>(null);
   const huddleWasPlaying = useRef(false);
   const fastResume = useRef(false);
   const seenResolved = useRef(new Set<string>());
@@ -87,6 +91,7 @@ export default function LiveScreen() {
     // A store write before hydration would overwrite the saved receipts.
     if (!storeReady) return;
     const params = new URLSearchParams(window.location.search);
+    setDebug(params.get("debug") === "1");
     const start = params.get("start") ?? "2.12";
     const [inningsText, overText] = start.split(".");
     const innings = inningsText === "1" ? 1 : 2;
@@ -128,6 +133,9 @@ export default function LiveScreen() {
       seenResolved.current.add(resolved.id);
       setReceiptCallId(resolved.id);
       setAnnouncement(resolvedAnnouncement(resolved.eval));
+      if (resolved.eval.status === "WON" && resolved.boldness === "Moonshot") {
+        setMoonshotBurstId(resolved.id);
+      }
     }
   }, [calls]);
 
@@ -300,6 +308,16 @@ export default function LiveScreen() {
     setFastTarget(nextOverCursor(events, cursor));
   }
 
+  function jumpToOver(over: number) {
+    const targetOver = Math.max(1, Math.min(20, Math.trunc(over)));
+    const target = cursorForStart(events, state.innings, targetOver);
+    setFastTarget(null);
+    setPlaying(false);
+    // This hidden demo control deliberately clears active calls before moving
+    // the replay clock; resolved receipts remain available in history.
+    resetReplayState(target);
+  }
+
   // Until the saved state is loaded and the replay has its start position, show
   // a neutral shell: no flash of innings 1, no server/client mismatch.
   if (!storeReady || !replayInitialized) {
@@ -326,9 +344,12 @@ export default function LiveScreen() {
         speed={speed}
         fastForwarding={fastTarget !== null}
         atEnd={cursor >= events.length}
+        debug={debug}
+        currentOver={state.over}
         onPlayingChange={setPlaying}
         onSpeedChange={setSpeed}
         onNextOver={jumpNextOver}
+        onJumpToOver={jumpToOver}
       />
       <CallsList
         calls={calls}
@@ -352,6 +373,7 @@ export default function LiveScreen() {
         confirm={confirm}
         reject={reject}
         state={state}
+        onConfirmChange={setConfirm}
         onConfirmClose={closeConfirm}
         onConfirmLock={lockConfirmed}
         onRejectClose={closeReject}
@@ -369,6 +391,7 @@ export default function LiveScreen() {
       {receiptCall && (
         <ReceiptModal call={receiptCall} onClose={() => setReceiptCallId(null)} />
       )}
+      {moonshotBurstId && <MoonshotConfetti burstId={moonshotBurstId} />}
       <span className="sr-only" aria-live="polite">
         {profile.callIQ} Call IQ · {iqTitle(profile.callIQ)}
       </span>
