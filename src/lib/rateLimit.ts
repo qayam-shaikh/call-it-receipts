@@ -79,17 +79,44 @@ export function createRateLimiter(options: {
   };
 }
 
-export const aiRateLimiter = createRateLimiter({
-  limit: 10,
+const perClientAiLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
+
+/**
+ * Cap on AI calls per instance across ALL clients, so rotating IPs (or a
+ * spoofed header off Vercel) cannot burn the small free-tier provider quota.
+ */
+export const AI_GLOBAL_LIMIT_PER_MINUTE = 15;
+const globalAiLimiter = createRateLimiter({
+  limit: AI_GLOBAL_LIMIT_PER_MINUTE,
   windowMs: 60_000,
 });
 
-/** Best-effort client IP: the first trusted proxy hop on Vercel. */
+/** Per-client AI limiter; reset() also clears the global cap (tests). */
+export const aiRateLimiter: RateLimiter = {
+  check: (key, now) => perClientAiLimiter.check(key, now),
+  reset() {
+    perClientAiLimiter.reset();
+    globalAiLimiter.reset();
+  },
+};
+
+/** Shared AI budget for every AI route: per-client 10/min, then a global cap. */
+export function checkAiBudget(request: Request, now = Date.now()): RateLimitDecision {
+  const perClient = aiRateLimiter.check(clientIp(request), now);
+  if (!perClient.allowed) return perClient;
+  const global = globalAiLimiter.check("all", now);
+  return global.allowed ? perClient : global;
+}
+
+/**
+ * Best-effort client IP. Vercel sets x-real-ip itself (clients cannot spoof it
+ * there), so it wins over the client-supplied left-most x-forwarded-for hop.
+ */
 export function clientIp(request: Request): string {
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp.slice(0, 64);
   const forwarded = request.headers.get("x-forwarded-for");
   const first = forwarded?.split(",")[0]?.trim();
   if (first) return first.slice(0, 64);
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp.slice(0, 64);
   return "unknown";
 }

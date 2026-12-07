@@ -8,7 +8,7 @@ import {
   type CaptionResult,
 } from "@/ai/captionModel";
 import { createCaptionModelCaller } from "@/ai/provider";
-import { aiRateLimiter, clientIp } from "@/lib/rateLimit";
+import { checkAiBudget } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,7 +55,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!body) return json(GENERIC_FALLBACK);
 
   // Same limiter instance as /api/parse-claim: one shared per-IP AI budget.
-  const decision = aiRateLimiter.check(clientIp(request));
+  const decision = checkAiBudget(request);
   if (!decision.allowed) {
     return json(fallbackResult(body), {
       "retry-after": String(decision.retryAfterSeconds),

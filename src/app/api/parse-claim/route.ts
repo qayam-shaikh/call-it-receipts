@@ -6,7 +6,7 @@ import {
   parseRequestSchema,
 } from "@/ai/schemas";
 import type { ParseResponse } from "@/ai/types";
-import { aiRateLimiter, clientIp } from "@/lib/rateLimit";
+import { checkAiBudget } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,7 +43,7 @@ function rateLimited(): ParseResponse {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const decision = aiRateLimiter.check(clientIp(request));
+  const decision = checkAiBudget(request);
   if (!decision.allowed) {
     return json(rateLimited(), {
       "retry-after": String(decision.retryAfterSeconds),

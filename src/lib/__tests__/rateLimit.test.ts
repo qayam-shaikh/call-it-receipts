@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { clientIp, createRateLimiter } from "../rateLimit";
+import {
+  AI_GLOBAL_LIMIT_PER_MINUTE,
+  aiRateLimiter,
+  checkAiBudget,
+  clientIp,
+  createRateLimiter,
+} from "../rateLimit";
 
 describe("rate limiter", () => {
   it("allows 10 requests per minute and blocks the 11th", () => {
@@ -66,5 +72,32 @@ describe("clientIp", () => {
 
     const none = new Request("http://localhost/api/parse-claim");
     expect(clientIp(none)).toBe("unknown");
+  });
+});
+
+describe("clientIp trust order", () => {
+  it("prefers the platform x-real-ip over a client-supplied x-forwarded-for", () => {
+    const request = new Request("http://localhost/api/parse-claim", {
+      headers: { "x-forwarded-for": "1.2.3.4", "x-real-ip": "198.51.100.4" },
+    });
+    expect(clientIp(request)).toBe("198.51.100.4");
+  });
+});
+
+describe("checkAiBudget", () => {
+  it("caps AI calls across all clients even when every IP is new", () => {
+    aiRateLimiter.reset();
+    const now = 1_000_000;
+    const results = Array.from({ length: AI_GLOBAL_LIMIT_PER_MINUTE + 1 }, (_, i) =>
+      checkAiBudget(
+        new Request("http://localhost/api/caption", {
+          headers: { "x-real-ip": `10.0.0.${i}` },
+        }),
+        now,
+      ),
+    );
+    expect(results.slice(0, -1).every((r) => r.allowed)).toBe(true);
+    expect(results.at(-1)?.allowed).toBe(false);
+    aiRateLimiter.reset();
   });
 });
