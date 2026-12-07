@@ -13,6 +13,8 @@ import { validateClaim } from "../engine/schema";
 import { suggestionsForState, type Suggestion } from "../engine/suggestions";
 import { iqTitle } from "../engine/scoring";
 import type { BallEvent, MatchMeta, MatchState } from "../engine/types";
+import type { Claim } from "../engine/types";
+import type { ParseFailureReason, ParseResponse } from "../ai/types";
 import { useGameStore } from "../store/useGameStore";
 
 const match = matchData as unknown as {
@@ -21,6 +23,31 @@ const match = matchData as unknown as {
 };
 const events = match.events;
 const meta = match.meta;
+
+interface ConfirmCall {
+  rawText: string;
+  claim: Claim;
+  interpretation: string;
+  confidence?: number;
+  assumptions?: string[];
+}
+
+interface RejectCall {
+  reason: ParseFailureReason;
+  message: string;
+  suggestions: string[];
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start: () => void;
+  onresult: (event: {
+    results: ArrayLike<ArrayLike<{ transcript: string }>>;
+  }) => void;
+  onerror: () => void;
+}
 
 function ballClass(event: BallEvent): string {
   if (event.wicket) return "border-loss bg-loss/15 text-loss";
@@ -54,7 +81,11 @@ export default function LiveScreen() {
     tick,
     resetReplayState,
   } = useGameStore();
-  const [confirm, setConfirm] = useState<Suggestion | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmCall | null>(null);
+  const [reject, setReject] = useState<RejectCall | null>(null);
+  const [text, setText] = useState("");
+  const [parsing, setParsing] = useState(false);
+  const [micSupported, setMicSupported] = useState(false);
   const huddleWasPlaying = useRef(false);
 
   useEffect(() => {
@@ -65,6 +96,17 @@ export default function LiveScreen() {
     const over = Math.max(1, Math.min(20, Number.parseInt(overText ?? "12", 10)));
     resetReplayState(cursorForStart(events, innings, over));
   }, [resetReplayState]);
+
+  useEffect(() => {
+    const speechWindow = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    setMicSupported(
+      typeof speechWindow.SpeechRecognition === "function" ||
+        typeof speechWindow.webkitSpeechRecognition === "function",
+    );
+  }, []);
 
   useEffect(() => {
     if (!playing || confirm) return;
@@ -96,10 +138,15 @@ export default function LiveScreen() {
       huddleWasPlaying.current = playing;
       setPlaying(false);
     }
-    setConfirm(suggestion);
+    setConfirm({
+      rawText: suggestion.label,
+      claim: suggestion.claim,
+      interpretation: suggestion.label,
+    });
   }
 
   function closeConfirm() {
+    if (confirm) setText(confirm.rawText);
     setConfirm(null);
     if (huddleMode && huddleWasPlaying.current) setPlaying(true);
   }
@@ -109,14 +156,90 @@ export default function LiveScreen() {
     const validation = validateClaim(confirm.claim, state, meta);
     if (!validation.ok) return;
     lockCall(
-      confirm.label,
+      confirm.rawText,
       validation.claim,
-      confirm.label,
+      confirm.interpretation,
       state,
       meta,
       events,
     );
-    closeConfirm();
+    setConfirm(null);
+    setText("");
+    if (huddleMode && huddleWasPlaying.current) setPlaying(true);
+  }
+
+  async function sendText(value = text) {
+    const trimmed = value.trim();
+    if (trimmed.length < 3) return;
+    if (huddleMode) {
+      huddleWasPlaying.current = playing;
+      setPlaying(false);
+    }
+    setParsing(true);
+    setReject(null);
+    try {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 8_000);
+      const response = await fetch("/api/parse-claim", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: trimmed, state }),
+        signal: controller.signal,
+      });
+      window.clearTimeout(timeout);
+      const parsed = (await response.json()) as ParseResponse;
+      if (parsed.ok) {
+        setConfirm({
+          rawText: trimmed,
+          claim: parsed.claim,
+          interpretation: parsed.interpretation,
+          confidence: parsed.confidence,
+          assumptions: parsed.assumptions,
+        });
+      } else {
+        setReject({
+          reason: parsed.reason,
+          message: parsed.message,
+          suggestions: parsed.suggestions,
+        });
+      }
+    } catch {
+      setReject({
+        reason: "AI_DOWN",
+        message: "The call reader is unavailable. Tap a quick call instead.",
+        suggestions: suggestions.slice(0, 3).map((item) => item.label),
+      });
+    } finally {
+      setParsing(false);
+    }
+  }
+
+  function startMic() {
+    const speechWindow = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const Recognition =
+      speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!Recognition) return;
+    const recognition = new Recognition();
+    recognition.lang = "en-IN";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        setText(transcript);
+        void sendText(transcript);
+      }
+    };
+    recognition.onerror = () => undefined;
+    recognition.start();
+  }
+
+  function closeReject() {
+    setReject(null);
+    if (huddleMode && huddleWasPlaying.current) setPlaying(true);
   }
 
   function jumpNextOver() {
@@ -328,6 +451,47 @@ export default function LiveScreen() {
               ))}
             </div>
           )}
+          {state.legalBallsLeftInnings > 0 && (
+            <form
+              className="mb-2 flex items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void sendText();
+              }}
+            >
+              {micSupported && (
+                <button
+                  type="button"
+                  onClick={startMic}
+                  className="h-11 w-11 shrink-0 rounded-full border border-line bg-surface"
+                  aria-label="Start voice call"
+                >
+                  Mic
+                </button>
+              )}
+              <input
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onFocus={() => {
+                  if (huddleMode) {
+                    huddleWasPlaying.current = playing;
+                    setPlaying(false);
+                  }
+                }}
+                maxLength={200}
+                className="h-11 min-w-0 flex-1 rounded-app-sm border border-line bg-surface px-3 outline-none focus:border-accent"
+                placeholder="Call it…"
+                aria-label="Free text call"
+              />
+              <button
+                type="submit"
+                disabled={parsing || text.trim().length < 3}
+                className="h-11 rounded-app-sm bg-accent px-4 font-bold text-ink disabled:opacity-50"
+              >
+                {parsing ? "Reading…" : "Send"}
+              </button>
+            </form>
+          )}
           <footer className="text-center font-mono text-[9px] text-muted">
             Just for fun. No money, no prizes. · Match data from Cricsheet · ODC-By 1.0
           </footer>
@@ -345,7 +509,12 @@ export default function LiveScreen() {
             <h2 id="confirm-title" className="font-display text-xl font-bold">
               Did I get that right?
             </h2>
-            <p className="mt-3 text-lg">{confirm.label}</p>
+            <p className="mt-3 text-lg">{confirm.interpretation}</p>
+            {confirm.assumptions && confirm.assumptions.length > 0 && (
+              <p className="mt-3 rounded-app-sm border border-pending/40 bg-pending/10 p-3 text-sm text-pending">
+                {confirm.assumptions[0]}
+              </p>
+            )}
             <div className="mt-4">
               {(() => {
                 const chance = estimateChance(confirm.claim, state);
@@ -381,6 +550,49 @@ export default function LiveScreen() {
                 Lock it
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {reject && (
+        <div
+          className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 px-4 pb-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reject-title"
+        >
+          <div className="w-full max-w-[460px] rounded-app border border-line bg-surface p-5 shadow-app">
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-pending">
+              {reject.reason.replaceAll("_", " ")}
+            </p>
+            <h2 id="reject-title" className="mt-2 font-display text-xl font-bold">
+              That call needs a tweak
+            </h2>
+            <p className="mt-3 text-sm text-muted">{reject.message}</p>
+            {reject.suggestions.length > 0 && (
+              <div className="mt-4 space-y-2">
+                {reject.suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => {
+                      setText(suggestion);
+                      setReject(null);
+                      void sendText(suggestion);
+                    }}
+                    className="min-h-11 w-full rounded-app-sm border border-line bg-surface-2 px-3 text-left text-sm"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={closeReject}
+              className="mt-4 h-12 w-full rounded-app-sm border border-line"
+            >
+              Back
+            </button>
           </div>
         </div>
       )}
