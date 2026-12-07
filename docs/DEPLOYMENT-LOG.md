@@ -145,4 +145,4 @@ npm run parse:eval -- --check
 npm run build
 ```
 
-For the maintained deploy procedure, environment-variable names, smoke-test checklist, and timeout settings, see [`DEPLOY.md`](../DEPLOY.md).
+For the maintained deploy procedure, environment-variable names, smoke-test checklist, and timeout settings, see [`DEPLOY.md`](DEPLOY.md).

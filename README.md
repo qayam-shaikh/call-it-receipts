@@ -2,6 +2,8 @@
 
 Call it. Lock it. Get the receipt.
 
+**Live demo:** https://call-it-receipts.vercel.app  ·  Replays India v Pakistan, T20 World Cup 2022 (MCG), ball by ball.
+
 An AI-powered prediction receipt for cricket fans watching a live T20. Type or
 speak any call in plain language; AI compiles it into a precise, checkable claim;
 a deterministic engine judges it ball by ball and prints a shareable thermal
@@ -45,7 +47,7 @@ work without AI.
 
 ## Deploy
 
-See [DEPLOY.md](DEPLOY.md) for Vercel steps, environment variables, and troubleshooting.
+See [docs/DEPLOY.md](docs/DEPLOY.md) for Vercel steps, environment variables, and troubleshooting.
 
 Production app: [https://call-it-receipts.vercel.app](https://call-it-receipts.vercel.app). Deployment details and verification are recorded in [docs/PRODUCTION-DEPLOYMENT-2026-12-07.md](docs/PRODUCTION-DEPLOYMENT-2026-12-07.md).
 
@@ -75,3 +77,14 @@ Match data from [Cricsheet](https://cricsheet.org), licensed under the
 - Just for fun. No money, no prizes.
 - The LLM compiles claims and writes captions; it never decides a verdict.
 - Only deliveries after the lock count toward a call.
+
+## Docs
+
+| File | What it is |
+|---|---|
+| [docs/DESIGN.md](docs/DESIGN.md) | Full product + technical spec |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | One-line log of judgement calls |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | Review findings, task list and progress log |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Vercel deploy steps and env vars |
+| [docs/DEPLOYMENT-LOG.md](docs/DEPLOYMENT-LOG.md) | Production deploy record and smoke test |
+
