@@ -78,6 +78,44 @@ function unknownPlayer(
   return `${label} "${name}" is not in the match roster. Use an exact roster name.`;
 }
 
+/**
+ * T6: a call can only be settled by what happens in the innings it is locked
+ * in, so players and the batting-team filter must be on the correct side NOW.
+ * The one exception is an innings-1 call that runs to MATCH_END: the other
+ * innings is still inside the window, so either side can still bat or bowl.
+ * MATCH_RESULT ignores filters, so it is not checked here.
+ */
+function wrongSideError(
+  claim: Claim,
+  state: MatchState,
+  meta: MatchMeta,
+): string | null {
+  if (claim.measure === "MATCH_RESULT") return null;
+  const end = claim.window.end;
+  if (state.innings === 1 && end.type === "MATCH_END") return null;
+
+  const filters = claim.filters;
+  const batting = new Set(meta.rosters[state.battingTeam] ?? []);
+  const bowling = new Set(meta.rosters[state.bowlingTeam] ?? []);
+
+  if (filters.battingTeam && filters.battingTeam !== state.battingTeam) {
+    return `${filters.battingTeam} are not batting this innings — ${state.battingTeam} are.`;
+  }
+  if (filters.bowler && !bowling.has(filters.bowler)) {
+    return `Bowler "${filters.bowler}" is not bowling this innings — ${state.bowlingTeam} are bowling.`;
+  }
+  if (filters.batter && !batting.has(filters.batter)) {
+    return `Batter "${filters.batter}" is not batting this innings — ${state.battingTeam} are batting.`;
+  }
+  if (filters.dismissedBatter && !batting.has(filters.dismissedBatter)) {
+    return `Dismissed batter "${filters.dismissedBatter}" is not batting this innings — ${state.battingTeam} are batting.`;
+  }
+  if (end.type === "BATTER_OUT" && !batting.has(end.batter)) {
+    return `Window batter "${end.batter}" is not batting this innings — ${state.battingTeam} are batting.`;
+  }
+  return null;
+}
+
 function contextualError(
   claim: Claim,
   state: MatchState,
@@ -105,6 +143,9 @@ function contextualError(
     return `Team "${filters.battingTeam}" is not in this match.`;
   }
 
+  const sideError = wrongSideError(claim, state, meta);
+  if (sideError) return sideError;
+
   if (claim.measure === "MATCH_RESULT") {
     if (claim.comparator !== "==") {
       return "A match-winner call must use the == comparator.";
@@ -124,6 +165,9 @@ function contextualError(
     }
     if (claim.comparator === ">=" && claim.target === 0) {
       return "A >= 0 call is always true; pick a real target.";
+    }
+    if (claim.comparator === "<" && claim.target === 0) {
+      return 'A "< 0" call can never come true; use "== 0" for "none" or pick a real target.';
     }
   }
 
