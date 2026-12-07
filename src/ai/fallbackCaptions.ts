@@ -13,32 +13,56 @@ const captions = {
   },
 };
 
+/** The few facts the fallback table needs; lets the API route avoid building a Call. */
+export interface FallbackInput {
+  status: Call["eval"]["status"];
+  boldness: Call["boldness"];
+  earlyByBalls?: number;
+  nearMissBy?: number;
+}
+
 function languageIndex(lang: Call["lang"]): number {
   return lang === "hinglish" ? 1 : 0;
 }
 
-export function fallbackCaption(
-  call: Call,
-  tone: Call["tone"],
+/** Case priority (DESIGN §10.4): VOID > LOST near miss > WON early > boldness row. */
+export function fallbackCaptionFor(
+  input: FallbackInput,
   lang: Call["lang"],
 ): string {
   const lineIndex = languageIndex(lang);
-  if (call.eval.status === "VOID") {
+  if (input.status === "VOID") {
     return lang === "hinglish"
       ? "Match hi nahi hua. Receipt void."
       : "No result, no verdict. The receipt is void.";
   }
-  if (call.eval.status === "LOST" && call.eval.nearMissBy !== undefined) {
+  if (input.status === "LOST" && input.nearMissBy !== undefined) {
     return lang === "hinglish"
       ? "Itna kareeb! Third umpire bhi confuse."
       : "So close the third umpire wants a look.";
   }
-  if (call.eval.status === "WON" && call.eval.earlyByBalls !== undefined) {
+  if (input.status === "WON" && input.earlyByBalls !== undefined) {
     return lang === "hinglish"
       ? "Pehle hi bol diya, pehle hi hit. Gazab."
       : "Called it - and early. Show-off.";
   }
-  const verdict = call.eval.status === "WON" ? "won" : "lost";
-  const boldness = call.boldness.toLowerCase() as "safe" | "spicy" | "moonshot";
+  const verdict = input.status === "WON" ? "won" : "lost";
+  const boldness = input.boldness.toLowerCase() as "safe" | "spicy" | "moonshot";
   return captions[verdict][boldness][lineIndex];
+}
+
+export function fallbackCaption(
+  call: Call,
+  _tone: Call["tone"],
+  lang: Call["lang"],
+): string {
+  return fallbackCaptionFor(
+    {
+      status: call.eval.status,
+      boldness: call.boldness,
+      earlyByBalls: call.eval.earlyByBalls,
+      nearMissBy: call.eval.nearMissBy,
+    },
+    lang,
+  );
 }

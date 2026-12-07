@@ -15,23 +15,18 @@ export default function ReceiptModal({ call, onClose }: Props) {
   const receiptRef = useRef<HTMLDivElement>(null);
   const [action, setAction] = useState("");
   const { updateCallCaption, updateCallPresentation } = useGameStore();
-  const [caption, setCaption] = useState(
-    call.caption ?? fallbackCaption(call, call.tone, call.lang),
-  );
+  const [writing, setWriting] = useState(false);
+  // Only the newest caption request may update the receipt.
+  const latestRequest = useRef(0);
+  const askedOnOpen = useRef(false);
 
-  useEffect(() => {
-    setCaption(call.caption ?? fallbackCaption(call, call.tone, call.lang));
-  }, [call]);
+  const caption = call.caption ?? fallbackCaption(call, call.tone, call.lang);
 
-  function setPresentation(
-    tone: Call["tone"],
-    lang: Call["lang"],
-  ) {
-    updateCallPresentation(call.id, tone, lang);
-  }
-
-  async function regenerate() {
+  async function writeCaption(tone: Call["tone"], lang: Call["lang"]) {
+    const requestId = ++latestRequest.current;
+    setWriting(true);
     setAction("Writing caption…");
+    let next: { caption: string; source: "ai" | "fallback" };
     try {
       const response = await fetch("/api/caption", {
         method: "POST",
@@ -46,23 +41,51 @@ export default function ReceiptModal({ call, onClose }: Props) {
           nearMissBy: call.eval.nearMissBy,
           streak: call.streakAfter ?? 0,
           iqDelta: call.iqDelta ?? 0,
-          tone: call.tone,
-          lang: call.lang,
+          tone,
+          lang,
         }),
       });
       const body = (await response.json()) as {
-        caption: string;
-        source: "ai" | "fallback";
+        caption?: unknown;
+        source?: unknown;
       };
-      setCaption(body.caption);
-      updateCallCaption(call.id, body.caption, body.source);
-      setAction("");
+      if (!response.ok || typeof body.caption !== "string" || !body.caption) {
+        throw new Error("Bad caption response");
+      }
+      next = {
+        caption: body.caption,
+        source: body.source === "ai" ? "ai" : "fallback",
+      };
     } catch {
-      const fallback = fallbackCaption(call, call.tone, call.lang);
-      setCaption(fallback);
-      updateCallCaption(call.id, fallback, "fallback");
-      setAction("");
+      next = {
+        caption: fallbackCaption(call, tone, lang),
+        source: "fallback",
+      };
     }
+    if (requestId !== latestRequest.current) return;
+    updateCallCaption(call.id, next.caption, next.source);
+    setWriting(false);
+    setAction(next.source === "ai" ? "" : "AI is resting. Showing a classic line.");
+  }
+
+  // First open of a receipt: ask the model once. Reopening reuses the saved line.
+  useEffect(() => {
+    if (askedOnOpen.current || call.caption !== undefined) return;
+    askedOnOpen.current = true;
+    void writeCaption(call.tone, call.lang);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function setPresentation(tone: Call["tone"], lang: Call["lang"]) {
+    if (tone === call.tone && lang === call.lang) return;
+    updateCallPresentation(call.id, tone, lang);
+    // Show the matching classic line instantly, then let the model improve it.
+    updateCallCaption(call.id, fallbackCaption(call, tone, lang), "fallback");
+    void writeCaption(tone, lang);
+  }
+
+  function regenerate() {
+    void writeCaption(call.tone, call.lang);
   }
 
   async function share() {
@@ -178,10 +201,10 @@ export default function ReceiptModal({ call, onClose }: Props) {
             </div>
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2">
-            <button type="button" onClick={regenerate} className="h-11 rounded-app-sm border border-line text-sm">
+            <button type="button" onClick={regenerate} disabled={writing} className="h-11 rounded-app-sm border border-line text-sm disabled:opacity-50">
               Regenerate
             </button>
-            <button type="button" onClick={share} className="h-11 rounded-app-sm bg-accent text-sm font-bold text-ink">
+            <button type="button" onClick={share} disabled={writing} className="h-11 rounded-app-sm bg-accent text-sm font-bold text-ink disabled:opacity-50">
               Share
             </button>
             <button type="button" onClick={onClose} className="h-11 rounded-app-sm border border-line text-sm">

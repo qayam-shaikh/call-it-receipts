@@ -26,3 +26,4 @@ One line per ambiguous choice, per DESIGN.md §0.7.
 - `suggestionsForState` returns no chips once the match is over: no claim can pass §7.1 then, and §11.4 swaps the composer for the match-over summary.
 - Reloading the page resets the replay and clears pending calls; resolved receipts and the profile persist (§13).
 - No dependency outside DESIGN.md §4.1 was added; Tailwind's required Turbopack loader and TypeScript type packages are tooling, not app dependencies.
+- Captions: the blocklist is word-bounded (so "better" passes) and also bans cash/prize per §10.6; the caption route shares the 10/minute `aiRateLimiter` with parse and returns the fallback line (HTTP 200, `retry-after`) when blocked; switching tone or language shows the matching classic line instantly, then replaces it with the AI line.

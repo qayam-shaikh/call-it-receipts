@@ -1,5 +1,10 @@
 import { createGeminiParseCaller, geminiParseModel } from "./gemini";
 import { createMistralParseCaller } from "./mistral";
+import {
+  createGeminiCaptionCaller,
+  createMistralCaptionCaller,
+  type CaptionCaller,
+} from "./captionModel";
 import type { ModelCaller } from "./parseClaim";
 
 export type ParseProvider = "gemini" | "mistral" | "none";
@@ -26,6 +31,20 @@ export function createParseModelCaller(): ModelCaller {
       return createGeminiParseCaller();
     case "mistral":
       return createMistralParseCaller();
+    default:
+      return async () => {
+        throw new Error("No AI provider key is configured");
+      };
+  }
+}
+
+/** Captions use the same provider choice as parsing, but plain text and no tools. */
+export function createCaptionModelCaller(): CaptionCaller {
+  switch (parseProvider()) {
+    case "gemini":
+      return createGeminiCaptionCaller();
+    case "mistral":
+      return createMistralCaptionCaller();
     default:
       return async () => {
         throw new Error("No AI provider key is configured");

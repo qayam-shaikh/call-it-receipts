@@ -25,7 +25,7 @@ interface GeminiResponse {
   error?: { message?: string; status?: string };
 }
 
-class GeminiHttpError extends Error {
+export class GeminiHttpError extends Error {
   readonly statusCode: number;
 
   constructor(status: number, detail: string) {
@@ -61,6 +61,12 @@ function normalizeArguments(args: unknown): unknown {
 export function geminiParseModel(): string {
   return (
     process.env.GEMINI_MODEL_PARSE?.trim() || DEFAULT_GEMINI_PARSE_MODEL
+  );
+}
+
+export function geminiCaptionModel(): string {
+  return (
+    process.env.GEMINI_MODEL_CAPTION?.trim() || DEFAULT_GEMINI_PARSE_MODEL
   );
 }
 

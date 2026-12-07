@@ -34,7 +34,7 @@
 
 | ID | Priority | Task | Status |
 |----|----------|------|--------|
-| T1 | P0 | AI captions: `/api/caption` must call the model (tone + lang), validate/blocklist, fall back; rate limit it; ReceiptModal fetches on open + on tone/lang toggle; Regenerate works | TODO |
+| T1 | P0 | AI captions: `/api/caption` must call the model (tone + lang), validate/blocklist, fall back; rate limit it; ReceiptModal fetches on open + on tone/lang toggle; Regenerate works | DONE |
 | T2 | P0 | Replay: autoplay on load; "Next over" must tick at 150 ms/ball (not instant setCursor); over-break pause goes AFTER the last ball of an over | TODO |
 | T3 | P0 | Receipts tab navigation must not wipe pending calls/replay (use next/link + init-once flag) | TODO |
 | T4 | P1 | RejectSheet quick-call chips must go straight to ConfirmSheet (prebuilt claim) when AI is down/rate-limited | TODO |
@@ -103,3 +103,4 @@
 ## 5. Progress log (append newest at the bottom)
 
 - 2026-12-07 11:07Z — Branch `fix/review-pass` created from `main`. Review findings captured above. No code changed yet.
+- 2026-12-07 11:14Z — T1 DONE: /api/caption calls the model (Gemini/Mistral, temp 0.7, 6 s timeout), post-processes + blocklists, falls back, shares the 10/min limiter; ReceiptModal fetches on first open and on tone/lang toggle (instant classic line, then AI), Regenerate works. Gates green: typecheck, 122 tests, parse:eval --check, build.
